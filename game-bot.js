@@ -1,29 +1,7 @@
 'use strict';
-/* =========================================================================
-   EPTA — Bot AI (heuristik + deduksi), untuk mode "Main Lawan Bot"
-   Bot selalu bermain sebagai Biru (p2), manusia selalu Merah (p1).
-   Tidak lewat P2P — berjalan di context JS yang sama dengan game-network.js,
-   jadi aksi bot cukup memanggil handleMessage()/advanceTurn() langsung,
-   persis seolah pesan itu datang dari jaringan.
-
-   Perilaku bot:
-   1. Bertahan  — mendeteksi ancaman Panglima lawan ke Raja sendiri (segaris,
-      jarak <=4, lintasan bersih) dan memprioritaskan menghalangi lintasan
-      atau memindah Raja keluar dari segaris, di atas semua pertimbangan lain.
-   2. Menyerang — mendekatkan & mensejajarkan Panglima ke Raja lawan, dengan
-      bonus ekstra kalau lintasan tembak sudah bersih (siap eksekusi giliran
-      berikutnya).
-   3. Bongkar Kode — deduksi dari Catatan Perang Merah tiap ronde, dipersempit
-      lintas ronde. Menebak pasti kalau kandidat tinggal 1; kalau tinggal 2 dan
-      masih py 2 kesempatan tebak, mengambil risiko terukur di akhir ronde.
-   4. Wajib bergerak — begitu 1 Jatah Gerak dipilih, bot WAJIB memakainya utk
-      melangkah (dicarikan gerakan pelengkap kalau nilainya tak habis oleh 1
-      bidak saja), kecuali dipakai utk Bongkar Kode. Bot tidak pernah
-      "melewati" gilirannya begitu saja.
-   ========================================================================= */
 
 const Bot = {
-  side: 'p2', enemySide: 'p1', // default (Bot=Biru); game-network.js panggil setSide() kalau manusia pilih main sebagai Biru
+  side: 'p2', enemySide: 'p1',
   bawahVal: null,
   pool: [],
 
@@ -33,23 +11,16 @@ const Bot = {
   },
 
   init(){
-    // Bot bertanggung jawab milih nilai publik utk sisi yg JADI JATAHNYA: Merah(p1)=Atas,
-    // Biru(p2)=Bawah -- ini aturan berdasarkan WARNA, independen dari siapa manusia/bot.
     const val = this.pickOwnPublicValue();
     if (this.side==='p1') G.sharedAtasVal = val; else G.sharedBawahVal = val;
-    G.peerReadyValue = true; // bot langsung "siap" nilai -- dipilih BUTA sebelum lihat pilihan manusia
+    G.peerReadyValue = true;
   },
 
   pickOwnPublicValue(){
-    // Gak ada lagi alasan strategis buat ngindarin nilai tertentu (dulu ngindarin 6/6
-    // biar gak gampang ketebak lawan) -- nilai udah publik dari awal, gak ada yang ditebak.
     const vals = [4,5,6];
     return vals[Math.floor(Math.random()*vals.length)];
   },
 
-  // Begitu nilai publik Atas & Bawah udah diketahui bersama, bot bikin kombinasi PRIVAT
-  // sendiri (gak disinkron/direveal ke manusia -- cukup tanda "siap" doang), persis kayak
-  // manusia milih di renderSplitSelectUI().
   pickOwnSplit(){
     const topOptions = DB_ATAS[G.sharedAtasVal];
     const bottomOptions = DB_BAWAH[G.sharedBawahVal];
@@ -58,23 +29,15 @@ const Bot = {
     this.pool = [...topSplit, ...bottomSplit].map(v=>({value:v, used:false}));
   },
 
-  // ---------------- pesan dari klien manusia (menggantikan peran koneksi P2P) ----------------
   onHumanMessage(msg){
     if (msg.type === 'valueReady'){
-      // Manusia mengunci nilai sisinya sendiri (Atas kalau dia Merah, Bawah kalau dia
-      // Biru). Nilai punya bot (sisi satunya) udah dikunci duluan (buta) di init().
-      // Sekarang keduanya udah diketahui -- bot langsung bikin kombinasi privatnya
-      // sendiri & tandai siap di fase split juga.
       if (msg.side==='p1') G.sharedAtasVal = msg.value; else G.sharedBawahVal = msg.value;
       this.pickOwnSplit();
       G.peerReadySplit = true;
       checkBothValueReady();
     }
-    // place/move/advanceTurn/pasakBatchMove/roundReady/splitReady: bot urus sendiri
-    // langsung lewat handleMessage()/fungsi lain, gak lewat jalur onHumanMessage ini.
   },
 
-  // ---------------- penempatan bidak & markas ----------------
   takePlacementTurn(){
     if (G.phase!=='setupPlacement' || currentPlacementSide()!==this.side) return;
     const sub = placementSubPhase(this.side);
@@ -96,7 +59,7 @@ const Bot = {
     const backRow = backRowOf(this.side);
     const empties = [];
     for (let c=1;c<=COLS;c++){ const cell=cellId(backRow,c); if (!G.boardPieces[cell]) empties.push(cell); }
-    return shuffle(empties)[0] || null;
+    return empties[Math.floor(Math.random()*empties.length)] || null;
   },
 
   pickPlacementCell(type){
@@ -109,19 +72,17 @@ const Bot = {
     const backRow = backRowOf(this.side);
     const midRow = this.side==='p1' ? 1 : ROWS.length-2;
     const frontRow = this.side==='p1' ? 2 : 4;
-    // Sisakan minimal 1 petak kosong di baris ujung buat Markas (jangan penuh bidak).
     const leavesMarkasRoom = (cell)=>{
       if (rOf(cell)!==backRow) return true;
       const testBoard = {...G.boardPieces, [cell]: {type, side:this.side}};
       return backRowHasEmptyCell(this.side, testBoard);
     };
 
+    const shuffleArr = (arr) => [...arr].sort(() => Math.random() - 0.5);
+
     if (type==='PL' || type==='PM'){
-      // Panglima & Pemanah wajib mulai di baris ujung sendiri.
-      for (const c of shuffle(Array.from({length:COLS},(_,i)=>i+1))){ const cell=cellId(backRow,c); if (isEmpty(cell)) return cell; }
+      for (const c of shuffleArr(Array.from({length:COLS},(_,i)=>i+1))){ const cell=cellId(backRow,c); if (isEmpty(cell)) return cell; }
     }
-    // Penjaga/Prajurit: sebar di zona sendiri dekat Panglima, tetap wajib Celah Wajib
-    // & nyisain ruang Markas di baris ujung.
     const plEntry = Object.entries(G.boardPieces).find(([c,p])=>p.side===this.side&&p.type==='PL');
     const preferred = [];
     if (plEntry){
@@ -131,19 +92,15 @@ const Bot = {
     const all = [];
     const rowRange = this.side==='p1' ? [0, frontRow] : [frontRow, backRow];
     for (let r=Math.min(...rowRange); r<=Math.max(...rowRange); r++) for (let c=1;c<=COLS;c++) all.push(cellId(r,c));
-    for (const cell of shuffle([...preferred, ...all])){
+    for (const cell of shuffleArr([...preferred, ...all])){
       if (isEmpty(cell) && isSafe(cell) && leavesMarkasRoom(cell)) return cell;
     }
-    for (const cell of shuffle(all)) if (isEmpty(cell) && leavesMarkasRoom(cell)) return cell;
-    for (const cell of shuffle(all)) if (isEmpty(cell)) return cell;
+    for (const cell of shuffleArr(all)) if (isEmpty(cell) && leavesMarkasRoom(cell)) return cell;
+    for (const cell of shuffleArr(all)) if (isEmpty(cell)) return cell;
     return null;
   },
 
-  // ---------------- transisi ronde ----------------
   handleRoundTransition(){
-    // Opsional (gak wajib) — bot kadang ganti kombinasi, kadang tetap. Prajurit
-    // gak lagi direposisi paksa tiap ronde (sudah mobile penuh dari awal, sama
-    // kayak bidak lain).
     if (Math.random() < 0.5) this.pickOwnSplit();
     else this.pool = this.pool.map(s=>({...s, used:false}));
     G.roundReadyPeer = true;
@@ -156,22 +113,20 @@ const Bot = {
     }
   },
 
-  // ---------------- ancaman/peluang lewat garis Pemanah ----------------
-  // Apakah Panglima MILIK BOT sekarang dalam bahaya (Pemanah musuh punya garis
-  // pandang bersih ke Panglima Bot)? Reuse fungsi murni dari game-core.js.
   findThreatToOwnPanglima(board){
     board = board || G.boardPieces;
     return pemanahHasLineToEnemyPanglima(board, this.enemySide);
   },
 
-  // ---------------- eksekusi 1 Operasi (dgn dukungan Poin Ilegal) ----------------
   beginOperation(idx){
     this.activePoolIdx = idx;
     this.boardBeforeOperation = (()=>{ const c={}; for(const k in G.boardPieces) c[k]={...G.boardPieces[k]}; return c; })();
   },
+
   applyMove(src, dest, cost){
     handleMessage({type:'move', side:this.side, src, dest});
   },
+
   finalizeOperation(){
     if (G.gameEnded) return;
     const mySide = this.side, enemySide = this.enemySide;
@@ -205,6 +160,7 @@ const Bot = {
     this.activePoolIdx = null;
     advanceTurn(mySide, usedVal);
   },
+
   revertOperation(reasonText){
     G.boardPieces = this.boardBeforeOperation;
     G.illegalPoints[this.side] = (G.illegalPoints[this.side]||0) + 1;
@@ -217,6 +173,7 @@ const Bot = {
     }
     setTimeout(()=>safeBotCall(()=>this.retryOperation()), 300);
   },
+
   retryOperation(){
     const idx = this.activePoolIdx;
     const threat = this.findThreatToOwnPanglima();
@@ -240,7 +197,6 @@ const Bot = {
     this.finalizeOperation();
   },
 
-  // ---------------- giliran bertempur ----------------
   takeBattleTurn(){
     if (G.phase!=='battle' || G.activeSide!==this.side) return;
     this.ensurePoolForCurrentRound();
@@ -263,14 +219,10 @@ const Bot = {
         this.finalizeOperation();
         return;
       }
-      // Tak ada gerakan yang bisa menyelamatkan Panglima -- lanjut sbg usaha terbaik terakhir.
     }
     this.executeBestAvailableMove();
   },
 
-  // Cari SEMUA kemungkinan gerakan yang membuat Panglima sendiri TIDAK LAGI kena garis
-  // Pemanah musuh, lalu pilih yang terbaik. Ini gerbang wajib (hard gate), bukan sekadar
-  // bonus skor.
   findBestNeutralizingMove(){
     const ownPieces = Object.entries(G.boardPieces).filter(([c,p])=>p.side===this.side);
     let best = null;
@@ -282,7 +234,7 @@ const Bot = {
           const simulated = {...G.boardPieces};
           delete simulated[cell];
           simulated[m.dest] = piece;
-          if (pemanahHasLineToEnemyPanglima(simulated, this.enemySide)) return; // masih/tetap bahaya
+          if (pemanahHasLineToEnemyPanglima(simulated, this.enemySide)) return;
           const score = this.evaluateMove(this.side, G.boardPieces, cell, piece, m, null);
           if (!best || score > best.score){
             best = { src:cell, dest:m.dest, poolIdx:idx, value:slot.value, cost:m.cost, score };
@@ -322,13 +274,10 @@ const Bot = {
     this.finalizeOperation();
   },
 
-  // Nilai maksimum satu Jatah Gerak tunggal (lihat DB_ATAS/DB_BAWAH — sekarang rentang
-  // 1-4). Dipakai buat membatasi enumerasi & sbg batas jarak ancaman.
   MAX_SINGLE_MOVE_VALUE: 4,
   LOOKAHEAD_BEAM_WIDTH: 10,
   LOOKAHEAD_WEIGHT: 0.6,
 
-  // Cari gerakan terbaik utk SISA langkah (leftover) dari Jatah Gerak yg sedang dipakai.
   findMoveForBudget(maxSteps, threat, excludeSrc, board){
     board = board || G.boardPieces;
     const ownPieces = Object.entries(board).filter(([c,p])=>p.side===this.side && c!==excludeSrc);
@@ -343,9 +292,6 @@ const Bot = {
     return best;
   },
 
-  // Kandidat gerakan pertama utk Operasi ini. `restrictToIdx` (opsional) membatasi
-  // pencarian ke SATU slot pool tertentu saja -- dipakai saat mengulang Operasi
-  // pasca Poin Ilegal (jatah gerak yg sama, bukan pilih slot baru).
   chooseBestMove(threat, restrictToIdx=null){
     const ownPieces = Object.entries(G.boardPieces).filter(([c,p])=>p.side===this.side);
     const candidates = [];
@@ -363,7 +309,6 @@ const Bot = {
     });
     if (!candidates.length) return null;
 
-    // Kemenangan instan (Panglima nginjek Markas musuh) selalu langsung diambil.
     const instantWin = candidates.find(c=>c.isMarkasWin);
     if (instantWin) return instantWin;
 
@@ -378,9 +323,6 @@ const Bot = {
     return best || beam[0];
   },
 
-  // Simulasikan kandidat + gerakan pelengkap (kalau ada sisa nilai), lalu estimasi
-  // balasan TERBAIK lawan. Kalau balasan lawan bisa langsung menang (Markas atau
-  // sejajar Pemanah), kandidat ini DIVETO.
   evaluateCandidateWithLookahead(cand){
     const boardAfterFirst = {...G.boardPieces};
     const movingPiece = boardAfterFirst[cand.src];
@@ -402,8 +344,6 @@ const Bot = {
       }
     }
 
-    // Veto keras: jangan sampai Operasi ini berakhir dgn Panglima sendiri kena garis
-    // Pemanah musuh, atau Celah Wajib kelanggar (akan di-revert & kena Poin Ilegal).
     const selfBlunder = pemanahHasLineToEnemyPanglima(boardAfterFirst, this.enemySide);
     const sealPL = wouldSealOwnPanglima(boardAfterFirst, this.side);
     const sealMK = wouldSealOwnMarkas(boardAfterFirst, this.side, G.markasCell[this.side]);
@@ -416,136 +356,49 @@ const Bot = {
     return { ...cand, secondMove, finalScore };
   },
 
-  // Estimasi balasan TERBAIK yg mungkin diambil `side` di papan `board`.
-  estimateBestReply(board, side){
-    const pieces = Object.entries(board).filter(([c,p])=>p.side===side);
-    let best = { score: -Infinity, isWin:false };
-    pieces.forEach(([cell,piece])=>{
-      const moves = movesForPiece(board, side, cell, this.MAX_SINGLE_MOVE_VALUE, G.markasCell);
-      moves.forEach(m=>{
-        const score = this.evaluateMove(side, board, cell, piece, m, null);
-        const isWin = piece.type==='PL' && m.dest===G.markasCell[side==='p1'?'p2':'p1'];
-        if (score > best.score) best = { score, isWin, src:cell, dest:m.dest };
-      });
-    });
-    return best;
-  },
+  evaluateMove(side, board, src, piece, move, threat){
+    let score = 0;
+    const enemyMarkas = G.markasCell[otherSide(side)];
+    if (piece.type === 'PL' && move.dest === enemyMarkas) return 10000;
 
-  // Evaluasi generik utk `move` (dari `src`, bidak `piece`) di papan `board`, dari
-  // sudut pandang `mySide`. Semua akses papan lewat parameter `board` (bukan
-  // G.boardPieces langsung) supaya valid dipakai atas papan hipotetis/simulasi.
-  evaluateMove(mySide, board, src, piece, move, threat){
-    const enemySide = mySide==='p1' ? 'p2' : 'p1';
-    const enemyPlEntry = Object.entries(board).find(([c,p])=>p.side===enemySide&&p.type==='PL');
-    const ownPlEntry = Object.entries(board).find(([c,p])=>p.side===mySide&&p.type==='PL');
-    let score = Math.random()*3; // jitter kecil biar variatif antar game
-
-    if (piece.type==='PL' && move.dest===G.markasCell[enemySide]) return 1e7; // menang instan
-    if (move.isPrajuritCapture) score += 120; // Panglima makan Prajurit lawan
-
-    // --- Keamanan universal: jangan biarkan gerakan ini expose Panglima sendiri ---
-    if (ownPlEntry){
-      const simulated = {...board};
-      delete simulated[src];
-      simulated[move.dest] = piece;
-      if (pemanahHasLineToEnemyPanglima(simulated, enemySide)) score -= 3000;
+    const targetPiece = board[move.dest];
+    if (targetPiece && targetPiece.side !== side){
+      if (targetPiece.type === 'PJ') score += 120;
     }
 
-    // --- Bertahan: prioritas kalau Panglima sendiri sedang terancam ---
-    if (threat){
-      const blocksPath = isBetweenOnLine(threat.archerCell, move.dest, threat.targetCell);
-      if (blocksPath) score += 800;
-      if (piece.type==='PL'){
-        const simulated = {...board}; delete simulated[src]; simulated[move.dest]=piece;
-        if (!pemanahHasLineToEnemyPanglima(simulated, enemySide)) score += 700; // Panglima kabur dari garis
+    if (piece.type === 'PL'){
+      const rDest = rOf(move.dest), cDest = cOf(move.dest);
+      const rTarget = rOf(enemyMarkas), cTarget = cOf(enemyMarkas);
+      const dist = Math.abs(rDest - rTarget) + Math.abs(cDest - cTarget);
+      score += (14 - dist) * 10;
+    }
+
+    if (piece.type === 'PM'){
+      const enemyPL = Object.entries(board).find(([c,p])=>p.side!==side && p.type==='PL');
+      if (enemyPL){
+        const simBoard = {...board};
+        delete simBoard[src];
+        simBoard[move.dest] = piece;
+        if (lineOfSightClear(simBoard, move.dest, enemyPL[0], otherSide(side))){
+          score += 500;
+        }
       }
-    }
-
-    // --- Menyerang lewat Pemanah: dekatkan & sejajarkan (lurus/kolom/diagonal) ke Panglima musuh ---
-    if (piece.type==='PM' && enemyPlEntry){
-      const pCell = enemyPlEntry[0];
-      const dBefore = manhattan(src, pCell);
-      const dAfter = manhattan(move.dest, pCell);
-      score += (dBefore-dAfter)*10;
-      if (alignmentDir(move.dest, pCell)){
-        score += 25;
-        const boardAfter = {...board}; delete boardAfter[src]; boardAfter[move.dest] = piece;
-        if (lineOfSightClear(boardAfter, move.dest, pCell, enemySide)) score += 60; // siap eksekusi giliran depan
-      }
-    }
-    // --- Panglima: kalau gak lagi terancam, condong maju ke Markas musuh & hindari bahaya ---
-    if (piece.type==='PL' && ownPlEntry && !threat){
-      const enemyMarkas = G.markasCell[enemySide];
-      if (enemyMarkas){
-        const dBefore = manhattan(src, enemyMarkas);
-        const dAfter = manhattan(move.dest, enemyMarkas);
-        score += (dBefore-dAfter)*8;
-      }
-      score -= this.panglimaDangerScore(board, move.dest, enemySide);
-    }
-    // --- Penjaga: condong menjaga area dekat Panglima sendiri ---
-    if ((piece.type==='PH'||piece.type==='PV') && ownPlEntry){
-      const dNow = manhattan(move.dest, ownPlEntry[0]);
-      score += Math.max(0, 6-dNow);
-    }
-    // --- Prajurit: cari posisi kepung ke Penjaga musuh (2 sisi non-blokade) ---
-    if (piece.type==='PJ'){
-      Object.entries(board).forEach(([gc,gp])=>{
-        if (gp.side!==enemySide || (gp.type!=='PH'&&gp.type!=='PV')) return;
-        const gr=rOf(gc), gcC=cOf(gc);
-        const spots = gp.type==='PH' ? [[gr-1,gcC],[gr+1,gcC]] : [[gr,gcC-1],[gr,gcC+1]];
-        spots.forEach(([sr,sc])=>{
-          if (!inBoard(sr,sc)) return;
-          const spotCell = cellId(sr,sc);
-          if (move.dest===spotCell) score += 40;
-        });
-      });
-      const simulated = {...board}; delete simulated[src]; simulated[move.dest]=piece;
-      if (findPincerCapturedGuards(simulated, mySide).length) score += 500; // langsung menuntaskan kepungan
     }
     return score;
   },
 
-  panglimaDangerScore(board, cell, enemySide){
-    const enemyArchers = Object.entries(board).filter(([c,p])=>p.side===enemySide&&p.type==='PM');
-    let danger = 0;
-    enemyArchers.forEach(([ac])=>{
-      if (alignmentDir(ac, cell)) danger += 25;
+  estimateBestReply(board, side){
+    const ownPieces = Object.entries(board).filter(([c,p])=>p.side===side);
+    let maxScore = -100;
+    let isWin = false;
+    ownPieces.forEach(([cell, piece]) => {
+      const moves = movesForPiece(board, side, cell, 4, G.markasCell);
+      moves.forEach(m => {
+        if (piece.type==='PL' && m.dest===G.markasCell[otherSide(side)]) isWin = true;
+        const sc = this.evaluateMove(side, board, cell, piece, m, null);
+        if (sc > maxScore) maxScore = sc;
+      });
     });
-    return danger;
-  },
-
+    return { score: maxScore, isWin };
+  }
 };
-
-function shuffle(arr){
-  const a = [...arr];
-  for (let i=a.length-1;i>0;i--){
-    const j = Math.floor(Math.random()*(i+1));
-    [a[i],a[j]] = [a[j],a[i]];
-  }
-  return a;
-}
-function manhattan(cellA, cellB){
-  return Math.abs(rOf(cellA)-rOf(cellB)) + Math.abs(cOf(cellA)-cOf(cellB));
-}
-function isBetweenOnLine(a, mid, b){
-  const ra=rOf(a), ca=cOf(a), rm=rOf(mid), cm=cOf(mid), rb=rOf(b), cb=cOf(b);
-  if (ra===rb){
-    if (rm!==ra) return false;
-    return (cm>Math.min(ca,cb) && cm<Math.max(ca,cb));
-  }
-  if (ca===cb){
-    if (cm!==ca) return false;
-    return (rm>Math.min(ra,rb) && rm<Math.max(ra,rb));
-  }
-  if (Math.abs(ra-rb)===Math.abs(ca-cb)){ // diagonal murni
-    const stepR = rb>ra?1:-1, stepC = cb>ca?1:-1;
-    let r=ra+stepR, c=ca+stepC;
-    while (r!==rb || c!==cb){
-      if (r===rm && c===cm) return true;
-      r+=stepR; c+=stepC;
-    }
-  }
-  return false;
-}
-if (typeof window !== 'undefined') window.Bot = Bot;
