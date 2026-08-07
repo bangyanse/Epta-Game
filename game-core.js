@@ -165,20 +165,22 @@ function pemanahHasLineToEnemyPanglima(board, attackerSide){
 
 // ---------- Celah Wajib (2 varian) ----------
 
-// Satu arah (dr,dc) dari `fromCell` dianggap "tertutup" oleh `side` kalau di
-// sepanjang garis itu (sampai tepi papan) ada bidak ATAU Zona Blokade MILIK
-// `side` SENDIRI. Dipakai baik utk 8 arah (Panglima) maupun 4 arah (Markas).
+// Satu arah (dr,dc) dari `fromCell` dianggap "tertutup" oleh `side` HANYA
+// berdasarkan petak yang PALING DEKET (jarak 1) di arah itu: kalau petak itu
+// keisi bidak ATAU Zona Blokade MILIK `side` SENDIRI, arah itu tertutup TOTAL
+// -- soalnya bidak/aura di petak terdekat itu otomatis nutup transit ke semua
+// petak yang lebih jauh di belakangnya juga (satu petak makan-jalan ke petak
+// setelahnya, transitif), jadi petak yg lebih jauh gak relevan dicek lagi.
+// Kalau petak terdekat itu KOSONG atau keisi bidak LAWAN, arah itu dianggap
+// ada celah yang sah (posisi lawan bisa berubah kapan saja, itu bukan
+// tanggung jawab pemilik baris). Dipakai baik utk 8 arah (Panglima) maupun 4
+// arah (Markas).
 function raySealedByOwn(board, fromCell, dr, dc, side){
-  let r = rOf(fromCell)+dr, c = cOf(fromCell)+dc;
+  const r = rOf(fromCell)+dr, c = cOf(fromCell)+dc;
   if (!inBoard(r,c)) return true; // arah ini gak punya petak sama sekali -- gak bisa jadi "celah", anggap tertutup
-  while (inBoard(r,c)){
-    const cell = cellId(r,c);
-    const occ = board[cell];
-    if (occ && occ.side===side) return true;
-    if (checkAuraBlockade(board, cell, side)) return true;
-    r+=dr; c+=dc;
-  }
-  return false;
+  const cell = cellId(r,c);
+  const occ = board[cell];
+  return (occ && occ.side===side) || checkAuraBlockade(board, cell, side);
 }
 const DIRS8 = [[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
 const DIRS4 = [[0,1],[0,-1],[1,0],[-1,0]];
