@@ -9,9 +9,11 @@ const G = {
   isHost:false, mySide:null,          // 'p1' (Merah, guest) or 'p2' (Biru, host)
   phase:'lobby',
   boardPieces:{},
-  // Urutan penempatan: 6 bidak (PIECE_TYPES) + 1 Markas per sisi = 7 aksi/sisi,
-  // gantian Merah-Biru selalu (7x2 = 14 aksi total).
+  // Urutan penempatan TETAP per sisi (lihat PLACEMENT_ORDER): Markas, Panglima,
+  // Pemanah, Penjaga, Prajurit, Penjaga, Prajurit = 7 aksi/sisi, gantian
+  // Merah-Biru selalu (7x2 = 14 aksi total).
   placedTypesBySide:{p1:[], p2:[]},
+  guardOrderBySide:{p1:null, p2:null},
   placementSeq: Array.from({length:14}, (_,i)=> i%2===0 ? 'p1':'p2'),
   placementIndex:0,
   armedPlaceType:null,
@@ -396,33 +398,25 @@ function startPlacementPhase(){
 }
 
 function currentPlacementSide(){ return G.placementSeq[G.placementIndex]; }
-// Sub-fase per sisi: selama 6 bidak (PIECE_TYPES) belum semua ditempatkan -> 'pieces';
-// begitu 6 udah ditempatkan tapi Markas belum ditandai -> 'markas'.
-function placementSubPhase(side){
-  return G.placedTypesBySide[side].length < PIECE_TYPES.length ? 'pieces' : 'markas';
-}
-function remainingTypesForSide(side){
-  const remaining = [...PIECE_TYPES];
-  G.placedTypesBySide[side].forEach(t=>{
-    const idx = remaining.indexOf(t);
-    if (idx>=0) remaining.splice(idx,1);
-  });
-  return remaining; // multiset, misal ['PJ'] kalau baru 1 dari 2 Prajurit yg ditempatkan
-}
-function backRowHasEmptyCell(side, board){
-  const br = backRowOf(side);
-  for (let c=1;c<=COLS;c++){ if (!board[cellId(br,c)]) return true; }
-  return false;
+
+// Urutan penempatan WAJIB & TETAP per sisi (7 aksi): Markas -> Panglima ->
+// Pemanah -> Penjaga (bebas Sayap/Poros yg duluan) -> Prajurit -> Penjaga
+// (jenis yg satunya lagi, otomatis) -> Prajurit.
+const PLACEMENT_ORDER = ['MARKAS','PL','PM','GUARD1','PJ','GUARD2','PJ'];
+function placementStepKind(side){
+  return PLACEMENT_ORDER[G.placedTypesBySide[side].length];
 }
 
 function renderPlacementControls(){
   statusBar();
   const side = currentPlacementSide();
   const mine = side === G.mySide;
-  const sub = placementSubPhase(side);
-  banner(mine
-    ? (sub==='pieces' ? 'Giliran Anda menempatkan bidak.' : 'Giliran Anda menandai petak Markas.')
-    : `Menunggu ${sideLabel(side)} ${sub==='pieces' ? 'menempatkan bidak' : 'menandai Markas'}...`);
+  const kind = placementStepKind(side);
+  const stepLabel = {
+    MARKAS:'menandai petak Markas', PL:'menempatkan Panglima', PM:'menempatkan Pemanah',
+    GUARD1:'menempatkan Penjaga', GUARD2:'menempatkan Penjaga', PJ:'menempatkan Prajurit',
+  }[kind];
+  banner(mine ? `Giliran Anda ${stepLabel}.` : `Menunggu ${sideLabel(side)} ${stepLabel}...`);
   const box = document.getElementById('phaseControls');
   box.innerHTML='';
   document.getElementById('phaseTitle').textContent = 'Persiapan Awal — Penempatan Bidak & Markas';
@@ -431,24 +425,30 @@ function renderPlacementControls(){
   }
   if (!mine) return;
 
-  if (sub==='markas'){
+  if (kind==='MARKAS'){
     const p = document.createElement('div');
-    p.innerHTML = '<small class="hint">Klik petak KOSONG di baris ujung Anda sendiri untuk jadi Markas. Markas gak boleh ditempatin bidak sendiri (bidak lawan boleh).</small>';
+    p.innerHTML = '<small class="hint">Klik petak KOSONG di baris ujung Anda sendiri untuk jadi Markas. Markas gak boleh ditempatin bidak sendiri (bidak lawan boleh, numpang lewat juga boleh).</small>';
     box.appendChild(p);
     return;
   }
-  const remainingTypes = remainingTypesForSide(G.mySide);
-  const uniqueTypes = [...new Set(remainingTypes)];
-  const mustBePLFirst = !G.placedTypesBySide[G.mySide].includes('PL');
-  const availableNow = mustBePLFirst ? ['PL'] : uniqueTypes;
+  if (kind==='GUARD2'){
+    const forced = G.guardOrderBySide[G.mySide]==='PH' ? 'PV' : 'PH';
+    G.armedPlaceType = forced;
+    const p = document.createElement('div');
+    p.innerHTML = `<small class="hint">Sekarang giliran ${pieceName(forced)} (Penjaga yang satunya lagi) -- klik petak kosong di zona Anda.</small>`;
+    box.appendChild(p);
+    return;
+  }
+
+  const options = kind==='GUARD1' ? ['PH','PV'] : [kind];
   const p = document.createElement('div');
-  p.innerHTML = '<small class="hint">Pilih jenis bidak, lalu klik petak kosong di zona Anda.</small>';
+  p.innerHTML = '<small class="hint">'+(kind==='GUARD1' ? 'Pilih Penjaga Sayap atau Penjaga Poros duluan, lalu klik petak kosong di zona Anda.' : 'Klik petak kosong di zona Anda.')+'</small>';
   box.appendChild(p);
+  if (options.length===1) G.armedPlaceType = options[0];
   const row = document.createElement('div'); row.className='row';
-  availableNow.forEach(t=>{
-    const count = remainingTypes.filter(x=>x===t).length;
+  options.forEach(t=>{
     const b = document.createElement('button');
-    b.innerHTML = pieceIcon(t)+' '+pieceName(t) + (count>1 ? ` (${count}x)` : '');
+    b.innerHTML = pieceIcon(t)+' '+pieceName(t);
     if (G.armedPlaceType===t) b.classList.add('active'); else b.className='secondary';
     b.onclick = ()=>{ G.armedPlaceType=t; renderPlacementControls(); };
     row.appendChild(b);
@@ -459,13 +459,14 @@ function renderPlacementControls(){
 function onCellClickPlacement(cell){
   const side = currentPlacementSide();
   if (side !== G.mySide) return;
-  const sub = placementSubPhase(side);
+  const kind = placementStepKind(side);
 
-  if (sub==='markas'){
+  if (kind==='MARKAS'){
     const r = rOf(cell);
     if (r !== backRowOf(G.mySide)){ flashInvalid(cell); warnInline('Markas wajib di baris ujung sendiri.'); return; }
     if (G.boardPieces[cell]){ flashInvalid(cell); warnInline('Petak sudah terisi bidak, gak bisa jadi Markas.'); return; }
     G.markasCell[G.mySide] = cell;
+    G.placedTypesBySide[G.mySide].push('MARKAS');
     G.placementIndex++;
     send({type:'markMarkas', side:G.mySide, cell});
     log(`[Setup] ${sideLabel(G.mySide)} menandai Markas di ${cell}.`);
@@ -474,22 +475,20 @@ function onCellClickPlacement(cell){
     return;
   }
 
-  if (!G.armedPlaceType){ warnInline('Pilih jenis bidak dulu di panel kanan.'); return; }
+  const type = kind==='GUARD1' ? G.armedPlaceType : (kind==='GUARD2' ? (G.guardOrderBySide[G.mySide]==='PH'?'PV':'PH') : kind);
+  if (kind==='GUARD1' && !G.armedPlaceType){ warnInline('Pilih Penjaga Sayap atau Poros dulu.'); return; }
+
   const r = rOf(cell);
   const zone = zoneOfRow(r);
   const isBackRow = r===backRowOf(G.mySide);
   if (zone !== G.mySide){ flashInvalid(cell); warnInline('Hanya boleh menempatkan di zona pertahanan sendiri.'); return; }
   if (G.boardPieces[cell]){ flashInvalid(cell); warnInline('Petak sudah terisi.'); return; }
-  if (G.armedPlaceType==='PL' && !isBackRow){ flashInvalid(cell); warnInline('Panglima wajib di baris paling ujung.'); return; }
-  if (G.armedPlaceType==='PM' && !isBackRow){ flashInvalid(cell); warnInline('Pemanah wajib mulai di baris paling ujung (baru bebas bergerak setelahnya).'); return; }
-  if (isBackRow && G.armedPlaceType!=='PL' && G.armedPlaceType!=='PM'){
-    const testBoard = {...G.boardPieces, [cell]: {type:G.armedPlaceType, side:G.mySide}};
-    if (!backRowHasEmptyCell(G.mySide, testBoard)){
-      flashInvalid(cell); warnInline('Sisakan minimal 1 petak kosong di baris ujung Anda untuk Markas.'); return;
-    }
+  if (cell === G.markasCell[G.mySide]){ flashInvalid(cell); warnInline('Petak itu udah jadi Markas Anda, gak bisa ditempatin bidak.'); return; }
+  if ((type==='PL' || type==='PM') && !isBackRow){
+    flashInvalid(cell); warnInline(`${pieceName(type)} wajib di baris paling ujung.`); return;
   }
-  if (G.armedPlaceType==='PH' || G.armedPlaceType==='PV' || G.armedPlaceType==='PJ'){
-    const testBoard = {...G.boardPieces, [cell]: {type:G.armedPlaceType, side:G.mySide}};
+  if (type==='PH' || type==='PV' || type==='PJ'){
+    const testBoard = {...G.boardPieces, [cell]: {type, side:G.mySide}};
     if (wouldSealOwnPanglima(testBoard, G.mySide)){
       flashInvalid(cell);
       warnInline('Dilarang oleh aturan Celah Wajib: ini akan menutup total semua garis ke Panglima sendiri.');
@@ -497,9 +496,9 @@ function onCellClickPlacement(cell){
     }
   }
 
-  const type = G.armedPlaceType;
   G.boardPieces[cell] = { type, side: G.mySide };
   G.placedTypesBySide[G.mySide].push(type);
+  if (kind==='GUARD1') G.guardOrderBySide[G.mySide] = type;
   G.armedPlaceType = null;
   G.placementIndex++;
   send({type:'place', side:G.mySide, pieceType:type, cell});
@@ -589,12 +588,10 @@ function onCellClickBattle(cell){
   if (check.cost > G.remainingSteps){ flashInvalid(cell); warnInline('Jarak ini melebihi sisa alokasi Jatah Gerak Anda saat ini.'); return; }
 
   const movedType = G.boardPieces[G.selectedCell].type;
-  const capturedPiece = G.boardPieces[cell];
   G.boardPieces[cell] = G.boardPieces[G.selectedCell];
   delete G.boardPieces[G.selectedCell];
   send({type:'move', side:G.mySide, src:G.selectedCell, dest:cell});
-  if (capturedPiece) log(`[${sideLabel(G.mySide)}] ${pieceName(movedType)} memakan Prajurit lawan di ${cell}!`);
-  else log(`[${sideLabel(G.mySide)}] ${pieceName(movedType)} bergeser ke ${cell}.`);
+  log(`[${sideLabel(G.mySide)}] ${pieceName(movedType)} bergeser ke ${cell}.`);
 
   G.remainingSteps -= check.cost;
   G.selectedCell = null;
@@ -615,8 +612,8 @@ function onCellClickBattle(cell){
 // Dipanggil begitu jatah gerak 1 Operasi abis dipakai (bisa lintas beberapa
 // langkah/bidak). Urutan cek: (1) ilegal (blunder Panglima sendiri kena garis
 // Pemanah musuh, ATAU Celah Wajib Panglima/Markas) -> undo + Poin Ilegal;
-// (2) menang (Pemanah sejajar bersih ke Panglima musuh); (3) Penjaga musuh
-// yang baru kena kepung 2 Prajurit -> eliminasi; baru lanjut giliran.
+// (2) menang (Pemanah sejajar bersih ke Panglima musuh); (3) Pemanah musuh
+// yang baru kena kepung Prajurit -> eliminasi; baru lanjut giliran.
 function finalizeOperationIfDone(mySide){
   const enemySide = otherSide(mySide);
   const selfBlunder = pemanahHasLineToEnemyPanglima(G.boardPieces, enemySide);
@@ -640,13 +637,13 @@ function finalizeOperationIfDone(mySide){
     endGame(mySide, 'Pemanah berhasil sejajar bersih ke Panglima lawan — Eliminasi!');
     return;
   }
-  const capturedGuards = findPincerCapturedGuards(G.boardPieces, mySide);
-  if (capturedGuards.length){
-    capturedGuards.forEach(gc=>{
-      log(`[${sideLabel(mySide)}] Penjaga lawan di ${gc} tereliminasi (dikepung 2 Prajurit)!`);
-      delete G.boardPieces[gc];
+  const capturedArchers = findPincerCapturedArchers(G.boardPieces, mySide);
+  if (capturedArchers.length){
+    capturedArchers.forEach(ac=>{
+      log(`[${sideLabel(mySide)}] Pemanah lawan di ${ac} tereliminasi (dikepung Prajurit)!`);
+      delete G.boardPieces[ac];
     });
-    send({type:'guardsEliminated', side:mySide, cells:capturedGuards});
+    send({type:'guardsEliminated', side:mySide, cells:capturedArchers});
   }
   const usedVal = G.myPool[G.activePoolIdx].value;
   G.myPool[G.activePoolIdx].used = true;
@@ -731,6 +728,9 @@ function handleMessage(msg){
 
     case 'place':
       G.boardPieces[msg.cell] = { type: msg.pieceType, side: msg.side };
+      if ((msg.pieceType==='PH' || msg.pieceType==='PV') && !G.guardOrderBySide[msg.side]){
+        G.guardOrderBySide[msg.side] = msg.pieceType;
+      }
       G.placedTypesBySide[msg.side].push(msg.pieceType);
       G.placementIndex++;
       log(`[Setup] ${sideLabel(msg.side)} menempatkan ${pieceName(msg.pieceType)} di ${msg.cell}.`);
@@ -741,6 +741,7 @@ function handleMessage(msg){
 
     case 'markMarkas':
       G.markasCell[msg.side] = msg.cell;
+      G.placedTypesBySide[msg.side].push('MARKAS');
       G.placementIndex++;
       log(`[Setup] ${sideLabel(msg.side)} menandai Markas di ${msg.cell}.`);
       if (G.placementIndex >= 14) startBattlePhase();
@@ -749,12 +750,10 @@ function handleMessage(msg){
       break;
 
     case 'move': {
-      const capturedPiece = G.boardPieces[msg.dest];
       G.boardPieces[msg.dest] = G.boardPieces[msg.src];
       delete G.boardPieces[msg.src];
       const movedType = G.boardPieces[msg.dest].type;
-      if (capturedPiece) log(`[${sideLabel(msg.side)}] ${pieceName(movedType)} memakan Prajurit lawan di ${msg.dest}!`);
-      else log(`[${sideLabel(msg.side)}] ${pieceName(movedType)} bergeser ke ${msg.dest}.`);
+      log(`[${sideLabel(msg.side)}] ${pieceName(movedType)} bergeser ke ${msg.dest}.`);
       if (movedType==='PL' && msg.dest===G.markasCell[otherSide(msg.side)]){
         renderBoard();
         endGame(msg.side, 'Panglima berhasil menembus Markas lawan!');
@@ -772,7 +771,7 @@ function handleMessage(msg){
     case 'guardsEliminated':
       msg.cells.forEach(cell=>{
         delete G.boardPieces[cell];
-        log(`[${sideLabel(msg.side)}] Penjaga lawan di ${cell} tereliminasi (dikepung 2 Prajurit)!`);
+        log(`[${sideLabel(msg.side)}] Pemanah lawan di ${cell} tereliminasi (dikepung Prajurit)!`);
       });
       renderBoard();
       break;
@@ -935,6 +934,7 @@ function renderBoard(){
       if (tSide) div.classList.add('tunnel-'+tSide);
       if (G.markasCell.p1===id) div.classList.add('markas-p1');
       if (G.markasCell.p2===id) div.classList.add('markas-p2');
+      if (SAFE_CELLS.has(id)) div.classList.add('safe-cell');
       div.id = 'cell-'+id;
       const coord = document.createElement('span'); coord.className='coord'; coord.textContent=id;
       div.appendChild(coord);

@@ -108,18 +108,6 @@ function moveCostForPiece(pieceType, src, dest){
   }
   return -1;
 }
-// Vektor arah kalau src&dest sejajar (lurus ATAU diagonal), null kalau enggak
-// sejajar sama sekali. Dipakai buat jangkauan ELIMINASI Pemanah (beda dari
-// jangkauan GERAK yang cuma lurus).
-function alignmentDir(src,dest){
-  const dr = rOf(dest)-rOf(src), dc = cOf(dest)-cOf(src);
-  if (dr===0 && dc===0) return null;
-  if (dr===0 || dc===0 || Math.abs(dr)===Math.abs(dc)){
-    return { dr: Math.sign(dr), dc: Math.sign(dc) };
-  }
-  return null;
-}
-
 // Zona Blokade: apakah cellId sedang diradiasi Zona Blokade oleh Penjaga milik `side`
 function checkAuraBlockade(board, targetCell, side){
   const tr = rOf(targetCell), tc = cOf(targetCell);
@@ -133,12 +121,29 @@ function checkAuraBlockade(board, targetCell, side){
   return false;
 }
 
-// Garis pandang (lurus ATAU diagonal) dari `fromCell` ke `toCell` dianggap bersih
-// kalau: sejajar, TIDAK ada bidak apa pun (sisi mana pun) di petak-petak antara,
-// DAN tidak ada Zona Blokade milik `defenderSide` (pemilik toCell) di petak
-// antara. toCell sendiri gak dicek blokade (memang itu targetnya).
+// Petak Aman: kalau Panglima lagi di salah satu 9 petak ini, dia kebal total
+// dari eliminasi Pemanah (bidak lain bebas nempatin petak ini, efeknya
+// eksklusif buat Panglima doang).
+const SAFE_CELLS = new Set(['B2','B4','B6','D2','D4','D6','F2','F4','F6']);
+
+// Jarak LURUS doang (row sama ATAU kolom sama) -- Pemanah gak lagi bisa
+// diagonal sama sekali. null kalau gak sejajar lurus.
+function straightDistance(a,b){
+  const dr = rOf(b)-rOf(a), dc = cOf(b)-cOf(a);
+  if (dr===0 && dc===0) return 0;
+  if (dr===0) return Math.abs(dc);
+  if (dc===0) return Math.abs(dr);
+  return null;
+}
+
+// Garis pandang Pemanah dianggap bersih & valid kalau: (a) sejajar LURUS (row
+// atau kolom sama, gak diagonal), (b) jaraknya maksimal 3 petak, (c) Panglima
+// (toCell) TIDAK lagi di Petak Aman, (d) TIDAK ada bidak apa pun di petak
+// antara, (e) TIDAK ada Zona Blokade milik `defenderSide` di petak antara.
 function lineOfSightClear(board, fromCell, toCell, defenderSide){
-  if (!alignmentDir(fromCell, toCell)) return false;
+  const dist = straightDistance(fromCell, toCell);
+  if (dist===null || dist<1 || dist>3) return false;
+  if (SAFE_CELLS.has(toCell)) return false;
   if (isPathBlockedByAnyPiece(board, fromCell, toCell)) return false;
   const cells = getPathCells(fromCell, toCell);
   for (let i=0;i<cells.length-1;i++){ // kecualikan toCell sendiri
@@ -185,13 +190,13 @@ function raySealedByOwn(board, fromCell, dr, dc, side){
 const DIRS8 = [[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
 const DIRS4 = [[0,1],[0,-1],[1,0],[-1,0]];
 
-// Celah Wajib #1: Panglima sendiri gak boleh ditutup TOTAL (semua 8 arah) oleh
-// bidak/Zona Blokade sendiri -- harus nyisain minimal 1 arah kebuka buat garis
-// serang Pemanah musuh (biar gak stalemate abadi).
+// Celah Wajib #1: Panglima sendiri gak boleh ditutup TOTAL (4 arah LURUS --
+// bukan 8 lagi, soalnya Pemanah udah gak bisa nyerang diagonal sama sekali)
+// oleh bidak/Zona Blokade sendiri -- harus nyisain minimal 1 arah kebuka.
 function wouldSealOwnPanglima(board, side){
   const entry = Object.entries(board).find(([c,p])=>p.side===side && p.type==='PL');
   if (!entry) return false;
-  return DIRS8.every(([dr,dc])=>raySealedByOwn(board, entry[0], dr, dc, side));
+  return DIRS4.every(([dr,dc])=>raySealedByOwn(board, entry[0], dr, dc, side));
 }
 
 // Celah Wajib #2: Markas sendiri gak boleh ditutup TOTAL (4 arah lurus, karena
@@ -201,27 +206,34 @@ function wouldSealOwnMarkas(board, side, markasCell){
   return DIRS4.every(([dr,dc])=>raySealedByOwn(board, markasCell, dr, dc, side));
 }
 
-// ---------- Prajurit vs Penjaga (pengepungan) ----------
+// ---------- Prajurit vs Pemanah (pengepungan) ----------
 
-// Cek semua Penjaga milik `defenderSide` yang sekarang terkepung 2 Prajurit
-// milik `attackerSide` di 2 sisi yang BUKAN arah blokade Penjaga itu sendiri
-// (Penjaga Sayap/PH blokade horizontal -> rentan atas-bawah; Penjaga
-// Poros/PV blokade vertikal -> rentan kiri-kanan). Mengembalikan array cellId
-// Penjaga yang harus dieliminasi. Panggil ini SETELAH jatah gerak Operasi
-// attackerSide abis dipakai.
-function findPincerCapturedGuards(board, attackerSide){
+// Cek semua Pemanah milik `defenderSide` yang sekarang terkepung Prajurit
+// milik `attackerSide`. Pemanah gak punya arah blokade sendiri (beda dari
+// Penjaga), jadi dicek 2 pasang sisi berlawanan (atas-bawah ATAU kiri-kanan):
+// kalau kedua sisi pasangan itu DI DALAM papan, butuh 2 Prajurit (satu di tiap
+// sisi). Kalau Pemanah lagi di baris/kolom ujung, salah satu sisi pasangan itu
+// otomatis DI LUAR papan -- tembok papan dianggap gantiin Prajurit yang
+// kedua, jadi CUKUP 1 Prajurit di sisi yang masih di dalam papan buat trigger
+// eliminasi. Mengembalikan array cellId Pemanah yang harus dieliminasi.
+// Panggil ini SETELAH jatah gerak Operasi attackerSide abis dipakai.
+function findPincerCapturedArchers(board, attackerSide){
   const defenderSide = attackerSide==='p1' ? 'p2' : 'p1';
   const eliminated = [];
+  const isMyPJ = (pp)=> pp && pp.side===attackerSide && pp.type==='PJ';
   for (const cell in board){
     const p = board[cell];
-    if (p.side!==defenderSide || (p.type!=='PH' && p.type!=='PV')) continue;
+    if (p.side!==defenderSide || p.type!=='PM') continue;
     const r = rOf(cell), c = cOf(cell);
-    const spots = p.type==='PH' ? [[r-1,c],[r+1,c]] : [[r,c-1],[r,c+1]];
-    if (!spots.every(([rr,cc])=>inBoard(rr,cc))) continue;
-    const [c1,c2] = spots.map(([rr,cc])=>cellId(rr,cc));
-    const p1 = board[c1], p2 = board[c2];
-    const isMyPJ = (pp)=> pp && pp.side===attackerSide && pp.type==='PJ';
-    if (isMyPJ(p1) && isMyPJ(p2)) eliminated.push(cell);
+    const pairs = [ [[r-1,c],[r+1,c]], [[r,c-1],[r,c+1]] ];
+    const captured = pairs.some(([[r1,c1],[r2,c2]])=>{
+      const in1 = inBoard(r1,c1), in2 = inBoard(r2,c2);
+      if (in1 && in2) return isMyPJ(board[cellId(r1,c1)]) && isMyPJ(board[cellId(r2,c2)]);
+      if (in1 && !in2) return isMyPJ(board[cellId(r1,c1)]); // sisi ke-2 = tembok papan
+      if (!in1 && in2) return isMyPJ(board[cellId(r2,c2)]); // sisi ke-1 = tembok papan
+      return false;
+    });
+    if (captured) eliminated.push(cell);
   }
   return eliminated;
 }
@@ -253,11 +265,10 @@ function validateMove(board, side, srcCell, destCell, markasCell=null){
 
   const enemy = side==='p1'?'p2':'p1';
   const destPiece = board[destCell];
-  const isPrajuritCapture = (piece.type==='PL' && destPiece && destPiece.side===enemy && destPiece.type==='PJ');
 
   if (destPiece){
     if (destPiece.side===side) return {ok:false, reason:'Petak tujuan sudah ditempati bidak sendiri.'};
-    if (!isPrajuritCapture) return {ok:false, reason:'Bidak ini tidak boleh menempati petak lawan (kecuali Panglima memakan Prajurit).'};
+    return {ok:false, reason:'Gak ada bidak yang boleh menempati petak lawan (satu-satunya cara eliminasi adalah lewat Pemanah atau pengepungan Prajurit).'};
   }
 
   for (const pc of pathCells){
@@ -266,7 +277,7 @@ function validateMove(board, side, srcCell, destCell, markasCell=null){
     }
   }
 
-  return {ok:true, cost, isPrajuritCapture};
+  return {ok:true, cost};
 }
 
 // Enumerate semua tujuan legal (mekanis) buat bidak di srcCell, cost 1..maxSteps.
@@ -282,7 +293,7 @@ function movesForPiece(board, side, srcCell, maxSteps, markasCell=null){
     const cost = moveCostForPiece(piece.type, srcCell, dest);
     if (cost>=1 && cost<=maxSteps){
       const chk = validateMove(board, side, srcCell, dest, markasCell);
-      if (chk.ok) out.push({dest, cost, isPrajuritCapture: !!chk.isPrajuritCapture});
+      if (chk.ok) out.push({dest, cost});
     }
   }
   for (let r=0;r<N;r++){
@@ -291,7 +302,7 @@ function movesForPiece(board, side, srcCell, maxSteps, markasCell=null){
     const cost = moveCostForPiece(piece.type, srcCell, dest);
     if (cost>=1 && cost<=maxSteps){
       const chk = validateMove(board, side, srcCell, dest, markasCell);
-      if (chk.ok) out.push({dest, cost, isPrajuritCapture: !!chk.isPrajuritCapture});
+      if (chk.ok) out.push({dest, cost});
     }
   }
   if (piece.type==='PJ' && maxSteps>=1){
@@ -299,7 +310,7 @@ function movesForPiece(board, side, srcCell, maxSteps, markasCell=null){
     diagSpots.forEach(([r,c])=>{
       const dest = cellId(r,c);
       const chk = validateMove(board, side, srcCell, dest, markasCell);
-      if (chk.ok) out.push({dest, cost:1, isPrajuritCapture: !!chk.isPrajuritCapture});
+      if (chk.ok) out.push({dest, cost:1});
     });
   }
   return out;
