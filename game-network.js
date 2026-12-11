@@ -5,16 +5,13 @@
 
 const G = {
   peer:null, conn:null,
-  mode:'pvp',                          // 'pvp' or 'bot'
-  isHost:false, mySide:null,          // 'p1' (Merah, guest) or 'p2' (Biru, host)
+  mode:'pvp',
+  isHost:false, mySide:null,
   phase:'lobby',
   boardPieces:{},
-  // Urutan penempatan TETAP per sisi (lihat PLACEMENT_ORDER): Markas, Panglima,
-  // Pemanah, Penjaga, Prajurit, Penjaga, Prajurit = 7 aksi/sisi, gantian
-  // Merah-Biru selalu (7x2 = 14 aksi total).
   placedTypesBySide:{p1:[], p2:[]},
   guardOrderBySide:{p1:null, p2:null},
-  placementSeq: Array.from({length:14}, (_,i)=> i%2===0 ? 'p1':'p2'),
+  placementSeq: Array.from({length:12}, (_,i)=> i%2===0 ? 'p1':'p2'),
   placementIndex:0,
   armedPlaceType:null,
   markasCell:{p1:null, p2:null},
@@ -22,11 +19,11 @@ const G = {
   turnsLeft:{p1:7, p2:7},
   activeSide:'p1',
   illegalPoints:{p1:0, p2:0},
-  // Nilai Sisi Atas/Bawah publik (Merah pilih Atas, Biru pilih Bawah, bareng & buta,
-  // terbuka begitu keduanya kunci). Kombinasi/split spesifik tetap PRIVAT per pemain,
-  // dipilih di fase kedua (splitSelect) setelah nilai kebuka.
-  sharedAtasVal:null, sharedBawahVal:null,
-  myPickedValue:null,
+  // Domino selalu 6 & 6; kombinasi diacak bersama di awal dan di-reset tiap habis
+  sharedAtasVal:6, sharedBawahVal:6,
+  comboSeed:null,
+  comboCycle:0,
+  myPickedValue:6,
   myReadyValue:false, peerReadyValue:false,
   myTopSplit:null, myBottomSplit:null,
   myReadySplit:false, peerReadySplit:false,
@@ -44,7 +41,25 @@ function otherSide(s){ return s==='p1' ? 'p2' : 'p1'; }
 function sideLabel(s){ return s==='p1' ? 'Merah' : 'Biru'; }
 if (typeof window !== 'undefined') window.G = G;
 
-// ---------------------------------------------------------------- utilities
+function ensureComboSeed(){
+  if (!G.comboSeed){
+    G.comboSeed = `epta-6-6-${Date.now()}-${Math.floor(Math.random()*1e6)}`;
+  }
+  return G.comboSeed;
+}
+
+function applySharedCombo(cycleIdx=0){
+  G.comboCycle = cycleIdx;
+  const seed = ensureComboSeed();
+  const vals = generateSharedComboValues(seed, cycleIdx);
+  G.myPool = vals.map(v=>({value:v, used:false}));
+  if (G.mode === 'bot' && typeof Bot !== 'undefined'){
+    Bot.comboCycle = cycleIdx;
+    Bot.pool = vals.map(v=>({value:v, used:false}));
+  }
+  return vals;
+}
+
 function renderPublicTrace(){
   const el = document.getElementById('tracePanel');
   el.innerHTML =
@@ -62,7 +77,7 @@ function banner(text){ document.getElementById('banner').textContent = text; }
 function statusBar(){
   const label = sideLabel(G.mySide);
   document.getElementById('statusBar').textContent =
-    `Kamu: ${label} · Ronde ${G.round} · Jatah Operasi tersisa — Merah:${G.turnsLeft.p1} Biru:${G.turnsLeft.p2} · `+
+    `Kamu: ${label} · Ronde ${G.round} · Domino 6|6 (Kombinasi #${G.comboCycle+1}) · `+
     `Poin Ilegal — Merah:${G.illegalPoints.p1}/2 Biru:${G.illegalPoints.p2}/2`;
 }
 function send(msg){
@@ -75,12 +90,11 @@ function showOverlay(html){
 }
 function hideOverlay(){ document.getElementById('overlay').style.display = 'none'; }
 
-// Feedback visual untuk aksi ilegal — flash merah di petak, tanpa toast/alert (tidak perlu klik OK)
 function flashInvalid(cellId){
   const el = document.getElementById('cell-'+cellId);
   if (!el) return;
   el.classList.remove('invalid-flash');
-  void el.offsetWidth; // restart animasi
+  void el.offsetWidth;
   el.classList.add('invalid-flash');
   setTimeout(()=>el.classList.remove('invalid-flash'), 600);
 }
@@ -90,13 +104,9 @@ function warnInline(text){
   el.textContent = text;
   el.style.opacity = '1';
   clearTimeout(warnInline._t);
-  warnInline._t = setTimeout(()=>{ el.style.opacity='0'; }, 1800);
+  warnInline._t = setTimeout(()=>{ el.style.opacity='0'; }, 2400);
 }
 
-// ---------------------------------------------------------------- lobby / connection
-
-// Kredensial TURN dedicated (akun Metered.ca "domchess", free trial 500MB/bulan).
-// Plan free/trial cuma bisa pakai host "standard.relay.metered.ca" (bukan "global").
 const METERED_USERNAME   = '1329f5dcef2360add71e2266';
 const METERED_CREDENTIAL = 'XIUmIhfq0t/7TIhf';
 
@@ -119,12 +129,9 @@ const FALLBACK_ICE_SERVERS = [
 ];
 
 async function buildIceConfig(){
-  // Dedicated (kuota sendiri, lebih andal) diprioritaskan; publik jadi cadangan kalau kuota habis.
   const iceServers = [...DEDICATED_ICE_SERVERS, ...FALLBACK_ICE_SERVERS];
   return { debug: 2, config: { iceServers } };
 }
-
-
 
 function connectTimeoutGuard(label, ms=20000){
   return setTimeout(()=>{
@@ -153,7 +160,7 @@ function attachIceDiagnostics(conn){
     if (!line){
       line = document.createElement('div');
       line.id = 'iceDiagLine';
-      line.style.cssText = 'font-size:.72rem;color:var(--muted);margin-top:8px;line-height:1.5;';
+      line.style.cssText = 'font-size:.72rem;color:var(--ink-muted);margin-top:8px;line-height:1.5;';
       document.getElementById('connStatus').appendChild(line);
     }
     return line;
@@ -182,12 +189,12 @@ function attachIceDiagnostics(conn){
 }
 
 function sanitizeRoomCode(raw){
-  // PeerJS ID: alfanumerik + minus, dibatasi panjang agar rapi dibagikan
   return raw.toLowerCase().replace(/[^a-z0-9-]/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'').slice(0,40);
 }
 
 document.getElementById('btnHost').onclick = async () => {
   G.isHost = true; G.mySide = 'p2';
+  ensureComboSeed();
   const errBox = document.getElementById('hostErrorBox');
   errBox.style.display = 'none';
   const rawCode = document.getElementById('customRoomCode').value.trim();
@@ -213,9 +220,12 @@ document.getElementById('btnHost').onclick = async () => {
     G.conn = c;
     wireConn();
     document.getElementById('connStatus').style.display='block';
-    document.getElementById('connStatus').textContent = 'Teman terhubung! Menyiapkan Kartu Domino...';
+    document.getElementById('connStatus').textContent = 'Teman terhubung! Mengacak kombinasi 6 & 6...';
     attachIceDiagnostics(c);
-    startCardSelectPhase();
+    c.on('open', () => {
+      c.send({ type: 'syncSeed', seed: G.comboSeed });
+      startCardSelectPhase();
+    });
   });
   G.peer.on('error', e => {
     if (e.type === 'unavailable-id'){
@@ -259,9 +269,10 @@ document.getElementById('btnJoin').onclick = async () => {
 
 function startBotGame(humanSide){
   G.mode = 'bot';
-  G.isHost = true; // tidak relevan untuk bot, tapi dipakai beberapa kondisi UI lama
+  G.isHost = true;
   G.mySide = humanSide;
   Bot.setSide(humanSide==='p1' ? 'p2' : 'p1');
+  ensureComboSeed();
   document.getElementById('lobby').style.display = 'none';
   Bot.init();
   startCardSelectPhase();
@@ -272,7 +283,8 @@ document.getElementById('btnPlayBotBlue').onclick = () => startBotGame('p2');
 function wireConn(guard){
   G.conn.on('open', () => {
     if (guard) clearTimeout(guard);
-    document.getElementById('connStatus').textContent = 'Terhubung! Menyiapkan Kartu Domino...';
+    document.getElementById('connStatus').textContent = 'Terhubung! Menyiapkan kombinasi 6 & 6...';
+    if (G.isHost) G.conn.send({ type: 'syncSeed', seed: G.comboSeed });
     startCardSelectPhase();
   });
   G.conn.on('data', handleMessage);
@@ -284,125 +296,67 @@ function wireConn(guard){
   });
 }
 
-// ---------------------------------------------------------------- VALUE SELECT PHASE (Tahap 2)
-// Kartu gak rahasia lagi: Merah (p1) pilih SATU nilai Sisi Atas, Biru (p2) pilih SATU
-// nilai Sisi Bawah -- keduanya BARENG & BUTA (gak liat pilihan lawan dulu). Begitu
-// KEDUANYA locked-in, nilainya kebuka bareng jadi target bersama yg diketahui dua-duanya.
 function startCardSelectPhase(){
-  if (G.phase !== 'lobby') return; // avoid double-trigger from both open events
-  G.phase = 'valueSelect';
+  if (G.phase !== 'lobby') return;
+  G.sharedAtasVal = 6;
+  G.sharedBawahVal = 6;
+  G.phase = 'comboRoll';
   document.getElementById('lobby').style.display = 'none';
   document.getElementById('cardSelectArea').style.display = 'block';
-  renderValueSelectUI();
+  renderComboRollUI();
 }
 
-function myValueRole(){ return G.mySide==='p1' ? 'Atas' : 'Bawah'; }
-function enemyValueRole(){ return G.mySide==='p1' ? 'Bawah' : 'Atas'; }
-
-function renderValueSelectUI(){
-  const role = myValueRole();
+function renderComboRollUI(){
+  const vals = applySharedCombo(0);
   const topDiv = document.getElementById('topSelectUI');
-  topDiv.innerHTML = `<b>Pilih nilai Sisi ${role} Anda</b><br><small class="hint">Nilai ini dipakai BERSAMA kedua pemain (gak dirahasiakan begitu keduanya kunci) — lawan sedang memilih Sisi ${enemyValueRole()}-nya sendiri, buta dari pilihan Anda.</small>`;
-  const row = document.createElement('div'); row.className='row'; row.style.margin='6px 0';
-  [4,5,6].forEach(v=>{
-    const b=document.createElement('button'); b.className='secondary'; b.textContent='Sisi '+role+' '+v;
-    b.onclick=()=>{ G.myPickedValue=v; renderValueSelectUI(); };
-    if (G.myPickedValue===v) b.classList.add('active');
-    row.appendChild(b);
-  });
-  topDiv.appendChild(row);
-  document.getElementById('bottomSelectUI').innerHTML = '';
+  topDiv.innerHTML =
+    `<b>Kartu Domino: 6 &amp; 6</b><br>` +
+    `<small class="hint">Kedua pemain memakai nilai <b>6</b> dan <b>6</b> dengan kombinasi acak yang <b>sama</b>.</small>` +
+    `<div class="split-options"><div class="split-opt chosen">Kombinasi Awal (Sama): [ ${vals.join(', ')} ]</div></div>`;
+
+  document.getElementById('bottomSelectUI').innerHTML =
+    `<small class="hint">Begitu seluruh angka kombinasi habis dipakai, kombinasi otomatis di-reset dan diacak ulang untuk kedua pemain.</small>`;
+
   const btn = document.getElementById('btnLockCard');
-  btn.textContent = 'Kunci Nilai';
-  btn.disabled = !G.myPickedValue;
+  btn.textContent = 'Mulai Bermain';
+  btn.disabled = false;
   btn.onclick = () => {
-    if (G.mySide==='p1') G.sharedAtasVal = G.myPickedValue; else G.sharedBawahVal = G.myPickedValue;
     G.myReadyValue = true;
-    btn.disabled = true;
-    document.getElementById('cardReadyStatus').textContent = 'Nilai dikunci. Menunggu lawan...';
-    send({type:'valueReady', side:G.mySide, value:G.myPickedValue});
-    checkBothValueReady();
-  };
-}
-
-function checkBothValueReady(){
-  if (G.myReadyValue && G.peerReadyValue){
-    G.phase = 'splitSelect';
-    document.getElementById('cardReadyStatus').textContent = '';
-    renderSplitSelectUI();
-  }
-}
-
-// ---------------------------------------------------------------- SPLIT SELECT PHASE
-// Nilai Atas/Bawah udah publik (Fase A di atas), tapi kombinasi/split SPESIFIK yang
-// dipakai tiap pemain buat pool 7 Jatah Gerak-nya sendiri tetap PRIVAT -- gak perlu
-// disinkron/direveal ke lawan, cukup tanda "siap" doang biar kedua pemain mulai
-// Penempatan Bidak bareng.
-function renderSplitSelectUI(){
-  const topDiv = document.getElementById('topSelectUI');
-  topDiv.innerHTML = `<b>Kombinasi Sisi Atas Anda</b> (nilai publik: ${G.sharedAtasVal})`;
-  const topWrap = document.createElement('div'); topWrap.className='split-options';
-  const seenTop = new Set();
-  DB_ATAS[G.sharedAtasVal].forEach(raw=>{
-    const final = [...raw].sort((a,b)=>a-b);
-    const key = final.join(',');
-    if (seenTop.has(key)) return; seenTop.add(key);
-    const d = document.createElement('div');
-    d.className = 'split-opt' + (G.myTopSplit && G.myTopSplit.join(',')===key ? ' chosen':'');
-    d.textContent = '[ '+final.join(', ')+' ]';
-    d.onclick = ()=>{ G.myTopSplit = final; renderSplitSelectUI(); };
-    topWrap.appendChild(d);
-  });
-  topDiv.appendChild(topWrap);
-
-  const botDiv = document.getElementById('bottomSelectUI');
-  botDiv.innerHTML = `<b>Kombinasi Sisi Bawah Anda</b> (nilai publik: ${G.sharedBawahVal})`;
-  const botWrap = document.createElement('div'); botWrap.className='split-options';
-  DB_BAWAH[G.sharedBawahVal].forEach(raw=>{
-    const key = raw.join(',');
-    const d = document.createElement('div');
-    d.className = 'split-opt' + (G.myBottomSplit && G.myBottomSplit.join(',')===key ? ' chosen':'');
-    d.textContent = '[ '+raw.join(', ')+' ]';
-    d.onclick = ()=>{ G.myBottomSplit = [...raw]; renderSplitSelectUI(); };
-    botWrap.appendChild(d);
-  });
-  botDiv.appendChild(botWrap);
-
-  const btn = document.getElementById('btnLockCard');
-  btn.textContent = 'Kunci Kombinasi';
-  btn.disabled = !(G.myTopSplit && G.myBottomSplit);
-  btn.onclick = () => {
-    G.myPool = [...G.myTopSplit, ...G.myBottomSplit].map(v=>({value:v, used:false}));
     G.myReadySplit = true;
     btn.disabled = true;
-    document.getElementById('cardReadyStatus').textContent = 'Kombinasi dikunci. Menunggu lawan...';
-    send({type:'splitReady', side:G.mySide}); // gak ngirim isinya -- tetap privat
-    checkBothSplitReady();
+    document.getElementById('cardReadyStatus').textContent = 'Siap! Menunggu lawan memulai...';
+    send({ type: 'readyStart', side: G.mySide, seed: G.comboSeed });
+    if (G.mode === 'bot'){
+      G.peerReadyValue = true;
+      G.peerReadySplit = true;
+    }
+    checkBothReadyStart();
   };
 }
 
-function checkBothSplitReady(){
-  if (G.myReadySplit && G.peerReadySplit){
-    document.getElementById('cardSelectArea').style.display='none';
+function checkBothReadyStart(){
+  if (G.myReadyValue && G.peerReadyValue && G.myReadySplit && G.peerReadySplit){
+    document.getElementById('cardSelectArea').style.display = 'none';
     startPlacementPhase();
   }
 }
 
+function checkBothValueReady(){ checkBothReadyStart(); }
+function checkBothSplitReady(){ checkBothReadyStart(); }
+
 // ---------------------------------------------------------------- PLACEMENT PHASE
 function startPlacementPhase(){
   G.phase = 'setupPlacement';
-  document.getElementById('gameArea').style.display = 'block';
+  if (!G.myPool.length) applySharedCombo(0);
+  document.getElementById('gameArea').style.display = 'flex';
   renderBoard();
   renderPlacementControls();
-  log('=== Fase Penempatan Bidak dimulai (Merah duluan) ===');
+  log(`=== Fase Penempatan Bidak dimulai (Merah duluan) · Kombinasi [ ${G.myPool.map(s=>s.value).join(', ')} ] ===`);
 }
 
 function currentPlacementSide(){ return G.placementSeq[G.placementIndex]; }
 
-// Urutan penempatan WAJIB & TETAP per sisi (7 aksi): Markas -> Panglima ->
-// Pemanah -> Penjaga (bebas Sayap/Poros yg duluan) -> Prajurit -> Penjaga
-// (jenis yg satunya lagi, otomatis) -> Prajurit.
-const PLACEMENT_ORDER = ['MARKAS','PL','PM','GUARD1','PJ','GUARD2','PJ'];
+const PLACEMENT_ORDER = ['MARKAS','PL','PM','PG','PJ','PJ'];
 function placementStepKind(side){
   return PLACEMENT_ORDER[G.placedTypesBySide[side].length];
 }
@@ -413,8 +367,11 @@ function renderPlacementControls(){
   const mine = side === G.mySide;
   const kind = placementStepKind(side);
   const stepLabel = {
-    MARKAS:'menandai petak Markas', PL:'menempatkan Panglima', PM:'menempatkan Pemanah',
-    GUARD1:'menempatkan Penjaga', GUARD2:'menempatkan Penjaga', PJ:'menempatkan Prajurit',
+    MARKAS:'menandai petak Markas',
+    PL:'menempatkan Panglima',
+    PM:'menempatkan Pemanah',
+    PG:'menempatkan Penjaga',
+    PJ:'menempatkan Prajurit',
   }[kind];
   banner(mine ? `Giliran Anda ${stepLabel}.` : `Menunggu ${sideLabel(side)} ${stepLabel}...`);
   const box = document.getElementById('phaseControls');
@@ -431,35 +388,23 @@ function renderPlacementControls(){
     box.appendChild(p);
     return;
   }
-  if (kind==='GUARD2'){
-    const forced = G.guardOrderBySide[G.mySide]==='PH' ? 'PV' : 'PH';
-    G.armedPlaceType = forced;
-    const p = document.createElement('div');
-    p.innerHTML = `<small class="hint">Sekarang giliran ${pieceName(forced)} (Penjaga yang satunya lagi) -- klik petak kosong di zona Anda.</small>`;
-    box.appendChild(p);
-    return;
-  }
 
-  const options = kind==='GUARD1' ? ['PH','PV'] : [kind];
+  G.armedPlaceType = kind;
+  const desc = kind==='PG'
+    ? 'Klik petak kosong di zona Anda untuk menempatkan Penjaga (menjaga horizontal & vertikal sekitar; jalan diagonal).'
+    : (kind==='PM'
+      ? 'Klik petak kosong di baris ujung Anda untuk menempatkan Pemanah (hanya bisa gerak pakai Jatah Gerak "1", tidak bisa pakai "2").'
+      : `Klik petak kosong di zona Anda untuk menempatkan ${pieceName(kind)}.`);
   const p = document.createElement('div');
-  p.innerHTML = '<small class="hint">'+(kind==='GUARD1' ? 'Pilih Penjaga Sayap atau Penjaga Poros duluan, lalu klik petak kosong di zona Anda.' : 'Klik petak kosong di zona Anda.')+'</small>';
+  p.innerHTML = `<small class="hint">${desc}</small>`;
   box.appendChild(p);
-  if (options.length===1) G.armedPlaceType = options[0];
-  const row = document.createElement('div'); row.className='row';
-  options.forEach(t=>{
-    const b = document.createElement('button');
-    b.innerHTML = pieceIcon(t)+' '+pieceName(t);
-    if (G.armedPlaceType===t) b.classList.add('active'); else b.className='secondary';
-    b.onclick = ()=>{ G.armedPlaceType=t; renderPlacementControls(); };
-    row.appendChild(b);
-  });
-  box.appendChild(row);
 }
 
 function onCellClickPlacement(cell){
   const side = currentPlacementSide();
   if (side !== G.mySide) return;
   const kind = placementStepKind(side);
+  const totalSteps = G.placementSeq.length;
 
   if (kind==='MARKAS'){
     const r = rOf(cell);
@@ -471,13 +416,11 @@ function onCellClickPlacement(cell){
     send({type:'markMarkas', side:G.mySide, cell});
     log(`[Setup] ${sideLabel(G.mySide)} menandai Markas di ${cell}.`);
     renderBoard();
-    if (G.placementIndex >= 14) startBattlePhase(); else renderPlacementControls();
+    if (G.placementIndex >= totalSteps) startBattlePhase(); else renderPlacementControls();
     return;
   }
 
-  const type = kind==='GUARD1' ? G.armedPlaceType : (kind==='GUARD2' ? (G.guardOrderBySide[G.mySide]==='PH'?'PV':'PH') : kind);
-  if (kind==='GUARD1' && !G.armedPlaceType){ warnInline('Pilih Penjaga Sayap atau Poros dulu.'); return; }
-
+  const type = kind;
   const r = rOf(cell);
   const zone = zoneOfRow(r);
   const isBackRow = r===backRowOf(G.mySide);
@@ -487,7 +430,7 @@ function onCellClickPlacement(cell){
   if ((type==='PL' || type==='PM') && !isBackRow){
     flashInvalid(cell); warnInline(`${pieceName(type)} wajib di baris paling ujung.`); return;
   }
-  if (type==='PH' || type==='PV' || type==='PJ'){
+  if (type==='PG' || type==='PJ'){
     const testBoard = {...G.boardPieces, [cell]: {type, side:G.mySide}};
     if (wouldSealOwnPanglima(testBoard, G.mySide)){
       flashInvalid(cell);
@@ -498,13 +441,12 @@ function onCellClickPlacement(cell){
 
   G.boardPieces[cell] = { type, side: G.mySide };
   G.placedTypesBySide[G.mySide].push(type);
-  if (kind==='GUARD1') G.guardOrderBySide[G.mySide] = type;
   G.armedPlaceType = null;
   G.placementIndex++;
   send({type:'place', side:G.mySide, pieceType:type, cell});
   log(`[Setup] ${sideLabel(G.mySide)} menempatkan ${pieceName(type)} di ${cell}.`);
   renderBoard();
-  if (G.placementIndex >= 14){
+  if (G.placementIndex >= totalSteps){
     startBattlePhase();
   } else {
     renderPlacementControls();
@@ -515,7 +457,7 @@ function onCellClickPlacement(cell){
 function startBattlePhase(){
   G.phase='battle';
   G.activeSide='p1';
-  log('=== Ronde 1 dimulai — Merah jalan duluan ===');
+  log('=== Pertempuran dimulai — Merah jalan duluan ===');
   renderAll();
   maybeTriggerBotBattleTurn();
 }
@@ -554,6 +496,11 @@ function renderPool(){
   });
 }
 
+function activePoolValue(){
+  if (G.activePoolIdx===null || G.activePoolIdx===undefined) return null;
+  return G.myPool[G.activePoolIdx]?.value ?? null;
+}
+
 function renderBattleControls(){
   document.getElementById('phaseTitle').textContent = 'Pertempuran';
   const box = document.getElementById('phaseControls');
@@ -563,27 +510,33 @@ function renderBattleControls(){
     banner(`Menunggu giliran ${G.activeSide==='p1'?'Merah':'Biru'}...`);
     box.innerHTML = '<small class="hint">Bukan giliran Anda.</small>';
   } else if (G.remainingSteps>0){
-    banner(`Jatah Gerak ${G.myPool[G.activePoolIdx].value} aktif (sisa ${G.remainingSteps}). Klik bidak Anda lalu klik petak tujuan.`);
-    box.innerHTML = '<small class="hint">Anda wajib menghabiskan seluruh nilai Jatah Gerak ini untuk melangkah (tidak boleh dilewati).</small>';
+    const val = activePoolValue();
+    banner(`Jatah Gerak ${val} aktif (sisa ${G.remainingSteps}). Klik bidak Anda lalu klik petak tujuan.`);
+    box.innerHTML = '<small class="hint">Pemanah (PM) hanya boleh memakai Jatah Gerak "1" (tidak bisa pakai "2"). Penjaga (PG) jalan diagonal 1 petak.</small>';
   } else {
     banner('Operasi Anda: pilih satu Jatah Gerak di panel Cadangan Taktis untuk mulai melangkah.');
-    box.innerHTML = '<small class="hint">Pilih Jatah Gerak di bawah dulu.</small>';
+    box.innerHTML = '<small class="hint">Pilih Jatah Gerak di pojok kanan bawah dulu.</small>';
   }
 }
 
 function onCellClickBattle(cell){
   if (G.activeSide !== G.mySide) return;
-  if (G.remainingSteps<=0) return; // must pick a pool number first
+  if (G.remainingSteps<=0) return;
   const piece = G.boardPieces[cell];
   if (!G.selectedCell){
     if (!piece || piece.side!==G.mySide) return;
+    if (piece.type==='PM' && Number(activePoolValue())!==1){
+      flashInvalid(cell);
+      warnInline('Pemanah hanya boleh pakai Jatah Gerak "1" (tidak bisa pakai "2").');
+      return;
+    }
     G.selectedCell = cell;
     renderAll();
     return;
   }
   if (cell === G.selectedCell){ G.selectedCell=null; renderAll(); return; }
 
-  const check = validateMove(G.boardPieces, G.mySide, G.selectedCell, cell, G.markasCell);
+  const check = validateMove(G.boardPieces, G.mySide, G.selectedCell, cell, G.markasCell, activePoolValue());
   if (!check.ok){ flashInvalid(cell); warnInline(check.reason); return; }
   if (check.cost > G.remainingSteps){ flashInvalid(cell); warnInline('Jarak ini melebihi sisa alokasi Jatah Gerak Anda saat ini.'); return; }
 
@@ -596,7 +549,6 @@ function onCellClickBattle(cell){
   G.remainingSteps -= check.cost;
   G.selectedCell = null;
 
-  // --- Trigger LANGSUNG (gak nunggu jatah gerak abis): Panglima nginjek Markas musuh ---
   if (movedType==='PL' && cell===G.markasCell[otherSide(G.mySide)]){
     renderBoard();
     return endGame(G.mySide, 'Panglima berhasil menembus Markas lawan!');
@@ -609,11 +561,15 @@ function onCellClickBattle(cell){
   }
 }
 
-// Dipanggil begitu jatah gerak 1 Operasi abis dipakai (bisa lintas beberapa
-// langkah/bidak). Urutan cek: (1) ilegal (blunder Panglima sendiri kena garis
-// Pemanah musuh, ATAU Celah Wajib Panglima/Markas) -> undo + Poin Ilegal;
-// (2) menang (Pemanah sejajar bersih ke Panglima musuh); (3) Pemanah musuh
-// yang baru kena kepung Prajurit -> eliminasi; baru lanjut giliran.
+// Reset & acak ulang kombinasi begitu seluruh slot habis dipakai
+function checkAndReshufflePoolIfExhausted(){
+  if (G.myPool.length && G.myPool.every(s=>s.used)){
+    const nextCycle = G.comboCycle + 1;
+    const newVals = applySharedCombo(nextCycle);
+    log(`[Reset Kombinasi] Semua jatah gerak habis — diacak ulang ke Kombinasi #${nextCycle+1}: [ ${newVals.join(', ')} ].`);
+  }
+}
+
 function finalizeOperationIfDone(mySide){
   const enemySide = otherSide(mySide);
   const selfBlunder = pemanahHasLineToEnemyPanglima(G.boardPieces, enemySide);
@@ -632,6 +588,7 @@ function finalizeOperationIfDone(mySide){
   if (win){
     G.myPool[G.activePoolIdx].used = true;
     G.activePoolIdx = null;
+    checkAndReshufflePoolIfExhausted();
     renderBoard();
     send({type:'operationWin', side:mySide});
     endGame(mySide, 'Pemanah berhasil sejajar bersih ke Panglima lawan — Eliminasi!');
@@ -648,6 +605,7 @@ function finalizeOperationIfDone(mySide){
   const usedVal = G.myPool[G.activePoolIdx].value;
   G.myPool[G.activePoolIdx].used = true;
   G.activePoolIdx = null;
+  checkAndReshufflePoolIfExhausted();
   finishMyTurn(usedVal);
 }
 
@@ -673,18 +631,12 @@ function finishMyTurn(usedValue){
   send({type:'advanceTurn', side:G.mySide, value:usedValue});
 }
 
-// Panggil ini SETIAP KALI giliran battle siap dieksekusi seseorang (awal Ronde,
-// abis Operasi orang lain selesai, dll) -- memastikan Bot gak pernah "diem" nunggu
-// trigger yang gak pernah datang, termasuk pas dia kebagian jalan PERTAMA di suatu Ronde.
 function maybeTriggerBotBattleTurn(){
   if (G.mode==='bot' && G.phase==='battle' && G.activeSide===Bot.side){
     setTimeout(()=>safeBotCall(()=>Bot.takeBattleTurn()), 650);
   }
 }
 
-// Pengaman: kalau logika Bot ngelempar error tak terduga (kondisi papan yg gak
-// kepikiran), jangan biarkan Bot "diem" selamanya -- catat di log & Catatan
-// Perang, lalu coba ulang beberapa saat kemudian.
 function safeBotCall(fn){
   try {
     fn();
@@ -710,31 +662,46 @@ function advanceTurn(sideThatActed, usedValue){
   }
 }
 
-// ---------------------------------------------------------------- MESSAGE HANDLER
 function handleMessage(msg){
   switch(msg.type){
+    case 'syncSeed':
+      if (msg.seed){
+        G.comboSeed = msg.seed;
+        applySharedCombo(G.comboCycle || 0);
+        if (G.phase === 'comboRoll') renderComboRollUI();
+      }
+      break;
+
+    case 'readyStart':
+      if (msg.seed && !G.isHost){
+        G.comboSeed = msg.seed;
+        applySharedCombo(0);
+      }
+      G.peerReadyValue = true;
+      G.peerReadySplit = true;
+      document.getElementById('cardReadyStatus').textContent = G.myReadyValue ? 'Kedua pemain siap!' : 'Lawan sudah siap, klik Mulai Bermain.';
+      checkBothReadyStart();
+      break;
+
     case 'valueReady':
       G.peerReadyValue = true;
-      if (msg.side==='p1') G.sharedAtasVal = msg.value; else G.sharedBawahVal = msg.value;
-      document.getElementById('cardReadyStatus').textContent = G.myReadyValue ? 'Kedua pemain siap!' : 'Lawan sudah siap, giliranmu memilih nilai.';
       checkBothValueReady();
       break;
 
     case 'splitReady':
       G.peerReadySplit = true;
-      document.getElementById('cardReadyStatus').textContent = G.myReadySplit ? 'Kedua pemain siap!' : 'Lawan sudah siap, giliranmu mengunci kombinasi.';
       checkBothSplitReady();
       break;
 
     case 'place':
       G.boardPieces[msg.cell] = { type: msg.pieceType, side: msg.side };
-      if ((msg.pieceType==='PH' || msg.pieceType==='PV') && !G.guardOrderBySide[msg.side]){
+      if ((msg.pieceType==='PH' || msg.pieceType==='PV' || msg.pieceType==='PG') && !G.guardOrderBySide[msg.side]){
         G.guardOrderBySide[msg.side] = msg.pieceType;
       }
       G.placedTypesBySide[msg.side].push(msg.pieceType);
       G.placementIndex++;
       log(`[Setup] ${sideLabel(msg.side)} menempatkan ${pieceName(msg.pieceType)} di ${msg.cell}.`);
-      if (G.placementIndex >= 14) startBattlePhase();
+      if (G.placementIndex >= G.placementSeq.length) startBattlePhase();
       else renderPlacementControls();
       renderBoard();
       break;
@@ -744,7 +711,7 @@ function handleMessage(msg){
       G.placedTypesBySide[msg.side].push('MARKAS');
       G.placementIndex++;
       log(`[Setup] ${sideLabel(msg.side)} menandai Markas di ${msg.cell}.`);
-      if (G.placementIndex >= 14) startBattlePhase();
+      if (G.placementIndex >= G.placementSeq.length) startBattlePhase();
       else renderPlacementControls();
       renderBoard();
       break;
@@ -800,30 +767,24 @@ function handleMessage(msg){
   }
 }
 
-// ---------------------------------------------------------------- ROUND TRANSITION
 function startRoundTransition(){
   G.phase = 'roundTransition';
   G.roundReadyMe = false; G.roundReadyPeer = false;
-  G.pendingTopChoice = null; G.pendingBottomChoice = null;
   document.getElementById('phaseTitle').textContent = 'Transisi Ronde';
   const box = document.getElementById('phaseControls');
   let readyLabel;
   if (G.round === 1){
-    banner('Ronde 1 selesai! Boleh ganti kombinasi Jatah Gerak (opsional).');
+    banner('Ronde 1 selesai! Lanjut Ronde 2.');
     readyLabel = 'Siap Lanjut Ronde 2';
   } else if (G.round === 2){
-    banner('Ronde 2 selesai tanpa pemenang! Bersiap ke Ronde 3 (Sudden Death) — boleh ganti kombinasi (opsional).');
+    banner('Ronde 2 selesai tanpa pemenang! Bersiap ke Ronde 3 (Sudden Death).');
     readyLabel = 'Siap Lanjut Ronde 3 (Sudden Death)';
   } else {
     endGame('draw', 'Kuota Ronde 3 habis tanpa pemenang.');
     return;
   }
-  box.innerHTML = `<div id="resplitUI" style="margin-bottom:10px;"></div><button id="btnRoundReady">${readyLabel}</button>`;
-  renderResplitUI();
+  box.innerHTML = `<button id="btnRoundReady">${readyLabel}</button>`;
   document.getElementById('btnRoundReady').onclick = () => {
-    if (G.pendingTopChoice) G.myTopSplit = G.pendingTopChoice;
-    if (G.pendingBottomChoice) G.myBottomSplit = G.pendingBottomChoice;
-    G.pendingTopChoice = null; G.pendingBottomChoice = null;
     G.roundReadyMe = true;
     document.getElementById('btnRoundReady').disabled = true;
     send({type:'roundReady'});
@@ -832,52 +793,6 @@ function startRoundTransition(){
   if (G.mode==='bot'){
     setTimeout(()=>safeBotCall(()=>Bot.handleRoundTransition()), 400);
   }
-}
-
-// Kombinasi split boleh diganti (OPSIONAL, gak wajib) tiap transisi ronde, buat kedua
-// sisi (Atas & Bawah). Nilai publik (sharedAtasVal/sharedBawahVal) gak pernah berubah —
-// yang bisa diganti cuma SUSUNAN split-nya sendiri, dan itu tetap privat (gak dikirim
-// ke lawan, cuma dipakai lokal buat bangun ulang G.myPool pas ronde baru dimulai).
-function renderResplitUI(){
-  const div = document.getElementById('resplitUI');
-  div.innerHTML = '<b>Ganti Kombinasi? (opsional — biarkan kalau mau tetap)</b>';
-
-  const topWrap = document.createElement('div'); topWrap.style.cssText='margin-top:6px;';
-  const topHint = document.createElement('small'); topHint.className='hint';
-  topHint.textContent = `Sisi Atas (nilai tetap ${G.sharedAtasVal}) — sekarang: [ ${G.myTopSplit.join(', ')} ]`;
-  topWrap.appendChild(topHint);
-  const topOpts = document.createElement('div'); topOpts.className='split-options';
-  const seenTop = new Set();
-  DB_ATAS[G.sharedAtasVal].forEach(raw=>{
-    const final = [...raw].sort((a,b)=>a-b);
-    const key = final.join(',');
-    if (seenTop.has(key)) return; seenTop.add(key);
-    const current = (G.pendingTopChoice || G.myTopSplit).join(',') === key;
-    const d = document.createElement('div');
-    d.className = 'split-opt' + (current ? ' chosen':'');
-    d.textContent = '[ '+final.join(', ')+' ]';
-    d.onclick = ()=>{ G.pendingTopChoice = final; renderResplitUI(); };
-    topOpts.appendChild(d);
-  });
-  topWrap.appendChild(topOpts);
-  div.appendChild(topWrap);
-
-  const botWrap = document.createElement('div'); botWrap.style.cssText='margin-top:10px;';
-  const botHint = document.createElement('small'); botHint.className='hint';
-  botHint.textContent = `Sisi Bawah (nilai tetap ${G.sharedBawahVal}) — sekarang: [ ${G.myBottomSplit.join(', ')} ]`;
-  botWrap.appendChild(botHint);
-  const botOpts = document.createElement('div'); botOpts.className='split-options';
-  DB_BAWAH[G.sharedBawahVal].forEach(raw=>{
-    const key = raw.join(',');
-    const current = (G.pendingBottomChoice || G.myBottomSplit).join(',') === key;
-    const d = document.createElement('div');
-    d.className = 'split-opt' + (current ? ' chosen':'');
-    d.textContent = '[ '+raw.join(', ')+' ]';
-    d.onclick = ()=>{ G.pendingBottomChoice = [...raw]; renderResplitUI(); };
-    botOpts.appendChild(d);
-  });
-  botWrap.appendChild(botOpts);
-  div.appendChild(botWrap);
 }
 
 function checkBothRoundReady(){
@@ -890,7 +805,9 @@ function checkBothRoundReady(){
       log('=== Ronde 3 (Sudden Death) dimulai — Merah jalan duluan ===');
     }
     G.turnsLeft = {p1:7, p2:7};
-    G.myPool = [...G.myTopSplit, ...G.myBottomSplit].map(v=>({value:v, used:false}));
+    if (!G.myPool.length || G.myPool.every(s=>s.used)){
+      applySharedCombo(G.comboCycle + 1);
+    }
     G.activeSide = 'p1';
     G.phase = 'battle';
     G.remainingSteps = 0; G.activePoolIdx = null; G.selectedCell = null;
@@ -899,7 +816,6 @@ function checkBothRoundReady(){
   }
 }
 
-// ---------------------------------------------------------------- WIN / DRAW
 function endGame(winnerSide, reasonText){
   if (G.gameEnded) return;
   G.gameEnded = true;
@@ -908,7 +824,7 @@ function endGame(winnerSide, reasonText){
   if (winnerSide==='draw') title = 'SERI / REMIS';
   else title = (winnerSide===G.mySide) ? 'ANDA MENANG!' : 'ANDA KALAH';
   showOverlay(`
-    <h2 style="margin-top:0;color:${winnerSide==='draw'?'var(--gold)':(winnerSide===G.mySide?'#5ee08a':'var(--red)')}">${title}</h2>
+    <h2 style="margin-top:0;color:${winnerSide==='draw'?'var(--gold)':(winnerSide===G.mySide?'var(--green)':'var(--red)')}">${title}</h2>
     <p>${reasonText}</p>
     <button class="secondary" onclick="location.reload()">Main Lagi (Reload)</button>
   `);
@@ -917,10 +833,9 @@ function endGame(winnerSide, reasonText){
 
 function computeLegalTargets(){
   if (!G.selectedCell || G.remainingSteps<=0 || G.phase!=='battle') return [];
-  return movesForPiece(G.boardPieces, G.mySide, G.selectedCell, G.remainingSteps, G.markasCell).map(m=>m.dest);
+  return movesForPiece(G.boardPieces, G.mySide, G.selectedCell, G.remainingSteps, G.markasCell, activePoolValue()).map(m=>m.dest);
 }
 
-// ---------------------------------------------------------------- BOARD RENDERING
 function renderBoard(){
   const board = document.getElementById('board');
   board.innerHTML='';
