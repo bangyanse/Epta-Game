@@ -46,7 +46,6 @@
     overflow-x: hidden;
   }
 
-  /* FLOATING TOP-LEFT ICON BUTTONS */
   .top-floats {
     position: fixed;
     top: 14px;
@@ -74,7 +73,6 @@
   .icon-btn:hover { background: #fff; transform: translateY(-1px); }
   .icon-btn.active { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 
-  /* FLOATING TOP-RIGHT PLAYER PILLS */
   .top-players {
     position: fixed;
     top: 14px;
@@ -111,7 +109,6 @@
     padding-right: 4px;
   }
 
-  /* FLOATING BOTTOM-LEFT RESIGN */
   .bottom-left-float {
     position: fixed;
     bottom: 14px;
@@ -135,7 +132,6 @@
   }
   .resign-btn:hover { background: #fff; }
 
-  /* FLOATING BOTTOM-RIGHT ACTION CARD */
   .bottom-right-float {
     position: fixed;
     bottom: 14px;
@@ -232,7 +228,6 @@
     z-index: 35;
   }
 
-  /* SLIDE-OUT DRAWER (CATATAN PERANG / RIWAYAT / ATURAN) */
   .tactical-drawer {
     position: fixed;
     top: 66px;
@@ -245,7 +240,7 @@
     border-radius: 14px;
     padding: 16px;
     box-shadow: 0 12px 30px rgba(37, 36, 34, 0.14);
-    z-index: 28;
+    z-index: 40;
     display: none;
   }
   .tactical-drawer.open { display: block; }
@@ -259,7 +254,6 @@
     color: var(--ink-muted);
   }
 
-  /* LOBBY & CARD SELECT */
   .clean-card {
     background: var(--surface);
     border: 1px solid var(--line);
@@ -379,7 +373,6 @@
     color: var(--ink);
   }
 
-  /* MAIN GAME STAGE: BOARD + DIRECT PHASE CONTROL BAR */
   #gameArea {
     display: none;
     flex-direction: column;
@@ -494,7 +487,6 @@
     pointer-events: none;
   }
 
-  /* PIECES */
   .piece {
     display: flex;
     flex-direction: column;
@@ -540,7 +532,7 @@
   }
   .cell.clickable:hover .piece.shape-PM { transform: rotate(45deg) scale(1.06); }
   .piece.shape-PM .ico, .piece.shape-PM .lbl { transform: rotate(-45deg); }
-  .piece.shape-PH, .piece.shape-PV {
+  .piece.shape-PG, .piece.shape-PH, .piece.shape-PV {
     border-radius: 7px;
     border: 2px dashed rgba(255, 255, 255, 0.75);
   }
@@ -548,7 +540,6 @@
     border-radius: 5px;
   }
 
-  /* DIRECT PHASE CONTROLS BAR (ALWAYS VISIBLE IN GAME) */
   .phase-bar {
     width: 100%;
     max-width: calc(var(--cell) * 7 + 22px);
@@ -577,7 +568,6 @@
     font-size: 0.86rem;
   }
 
-  /* COMPACT LEGEND */
   .board-legend {
     width: 100%;
     max-width: calc(var(--cell) * 7 + 22px);
@@ -593,7 +583,6 @@
   .board-legend i.tp1 { background: #fbf3f2; border: 1px solid rgba(201,74,67,0.5); }
   .board-legend i.tp2 { background: #f2f6fb; border: 1px solid rgba(45,104,184,0.5); }
 
-  /* DRAWER LOG & TRACE */
   #tracePanel {
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.8rem;
@@ -617,7 +606,6 @@
   }
   #logPanel div { border-bottom: 1px dashed var(--line); padding: 3px 0; }
 
-  /* OVERLAY */
   #overlay {
     display: none;
     position: fixed;
@@ -660,7 +648,6 @@
 </head>
 <body>
 
-<!-- TOP-LEFT FLOATING BUTTONS -->
 <div class="top-floats">
   <button type="button" class="icon-btn" title="Kembali ke Lobi" onclick="if(confirm('Kembali ke lobi & muat ulang permainan?')) location.reload();">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
@@ -670,14 +657,12 @@
   </button>
 </div>
 
-<!-- TOP-RIGHT PLAYER STATUS PILLS -->
 <div class="top-players">
   <div class="score-pill p1"><span>Merah</span><span id="hudP1">—</span></div>
   <div class="score-pill p2"><span id="hudP2Name">Biru</span><span id="hudP2">—</span></div>
   <div class="meta-clock" id="hudRound">EPTA · Kode Raja</div>
 </div>
 
-<!-- SLIDE-OUT DRAWER (CATATAN PERANG / RIWAYAT / ATURAN) -->
 <aside id="tacticalDrawer" class="tactical-drawer">
   <div class="drawer-section">
     <h3>Catatan Perang</h3>
@@ -690,15 +675,15 @@
   <div class="drawer-section">
     <h3>Aturan Singkat</h3>
     <small class="hint" style="margin-top:0;">
-      • <b>Panglima (PL)</b>: menang jika menembus <b>Markas</b> lawan.<br>
-      • <b>Pemanah (PM)</b>: tembakan lurus maks 3 petak (kebal di <b>Petak Aman</b> emas).<br>
+      • <b>Panglima (PL)</b>: gerak lurus seperti awal; menang jika menembus <b>Markas</b> lawan.<br>
+      • <b>Penjaga (PG)</b>: 1 bidak per sisi; menjaga petak horizontal &amp; vertikal sekitar, tapi <b>hanya bisa jalan diagonal</b>.<br>
+      • <b>Pemanah (PM)</b>: gerak lurus 1–2 petak khusus saat memakai <b>Jatah Gerak bernilai 1</b>; tembakan lurus maks 3 petak (kebal di <b>Petak Aman</b>).<br>
       • <b>Prajurit (PJ)</b>: kepung Pemanah lawan di 2 sisi berlawanan (atau sisi + tepi papan).<br>
       • <b>2 Poin Ilegal</b> = kalah otomatis.
     </small>
   </div>
 </aside>
 
-<!-- ===================== LOBBY ===================== -->
 <div style="width:100%; max-width:920px;">
   <div class="brand-header" id="mainBrandHeader">
     <h1>EPTA — KODE RAJA</h1>
@@ -743,7 +728,6 @@
   <div id="connStatus" class="clean-card" style="display:none;"></div>
 </div>
 
-<!-- ===================== VALUE & SPLIT SELECT ===================== -->
 <div id="cardSelectArea" class="clean-card" style="display:none;">
   <h2>Kartu Domino</h2>
   <div id="topSelectUI"></div>
@@ -752,13 +736,11 @@
   <div id="cardReadyStatus" style="margin-top:8px; font-size:.8rem; color:var(--ink-muted);"></div>
 </div>
 
-<!-- ===================== GAME BOARD AREA ===================== -->
 <div id="gameArea">
   <div class="board-outer">
     <div id="board"></div>
   </div>
 
-  <!-- LANGSUNG TERLIHAT DI BAWAH PAPAN: PILIH PENJAGA / INSTRUKSI FASE -->
   <div class="phase-bar">
     <div class="phase-bar-head">
       <h2 id="phaseTitle">Fase</h2>
@@ -776,7 +758,6 @@
   </div>
 </div>
 
-<!-- BOTTOM-LEFT RESIGN -->
 <div class="bottom-left-float">
   <button type="button" class="resign-btn" onclick="if(confirm('Menyerah dan kembali ke lobi?')) location.reload();">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
@@ -784,10 +765,8 @@
   </button>
 </div>
 
-<!-- INLINE WARNING -->
 <div id="inlineWarn"></div>
 
-<!-- BOTTOM-RIGHT TURN & TACTICAL POOL BOX -->
 <div id="turnBox" class="bottom-right-float side-idle">
   <div id="banner">Menunggu...</div>
   <div id="statusBar"></div>
@@ -841,6 +820,3 @@
 </script>
 </body>
 </html>
-```[cite: 1, 2, 3, 4, 5]
-
-Sekarang tiap kali masuk fase penempatan (`Markas`, `Panglima`, `Pemanah`, pilihan `Penjaga Sayap` / `Penjaga Poros`, dan `Prajurit`), tombol dan panduannya langsung muncul jelas di panel tepat di bawah papan[cite: 3].
