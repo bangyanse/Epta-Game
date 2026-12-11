@@ -1,42 +1,17 @@
 'use strict';
 /* =========================================================================
-   EPTA — KODE RAJA — core game logic (REVISI BESAR v2)
-   Perubahan besar dari versi sebelumnya:
-   - Kartu: tiap pecahan sekarang 1-4 (bukan 1-3 lagi).
-   - Raja -> PANGLIMA (PL): bebas gerak lurus ke seluruh papan (gak berubah dari
-     versi lama selain nama), placement wajib baris ujung. Target ganda:
-     (a) menang kalau berhasil menempati petak Markas MUSUH,
-     (b) kalah instan kalau posisinya sendiri kena garis bersih Pemanah musuh.
-   - Panglima (lama, SR) -> PEMANAH (PM): gerak TETAP lurus doang, tapi
-     "jangkauan eliminasi"-nya sekarang baris/kolom/DIAGONAL (kayak Menteri di
-     catur buat ngecek doang, bukan buat gerak). Menang instan kalau di akhir
-     Operasi (jatah gerak abis dipake) Pemanah berhasil sejajar bersih ke
-     Panglima musuh.
-   - Pasak -> PRAJURIT (PJ): sekarang 2 per pemain, BISA GERAK (lurus + diagonal
-     1-langkah, beda dari bidak lain). Tugas: ngepung Penjaga musuh di 2 sisi
-     yang BUKAN arah blokade-nya (jatah gerak juga harus abis dulu baru dicek).
-     Prajurit bisa dimakan Panglima musuh biasa (landing di petak yang sama).
-   - Markas: 1 petak per pemain, wajib di baris ujung sendiri, ditandai pas
-     setup. Gak boleh ditempatin bidak SENDIRI (bidak apa pun milik musuh
-     boleh). Menang kalau Panglima sendiri berhasil nginjek Markas musuh.
-   - Celah Wajib (2 varian): (1) gak boleh nutup SEMUA garis (8 arah, lurus+
-     diagonal) dari Panglima sendiri pake bidak/Zona Blokade sendiri; (2) gak
-     boleh nutup SEMUA jalur masuk (4 arah lurus) ke Markas sendiri pake
-     bidak/Zona Blokade sendiri. Dua-duanya ilegal & kena Poin Ilegal.
-   - Poin Ilegal: expose Panglima sendiri ke garis Pemanah musuh, ATAU
-     ngelanggar Celah Wajib manapun -> gerakan dibatalkan, jatah gerak
-     Operasi itu harus diulang, +1 Poin Ilegal (numpuk sepanjang game, gak
-     direset tiap ronde). 2 Poin Ilegal = kalah.
-   - Pagar Pasak (fence Raja lawan) DIHAPUS TOTAL (nempel di sifat Pasak lama
-     yang immovable; Prajurit sekarang mobile & fungsinya beda).
+   EPTA — KODE RAJA — core game logic (REVISI v6)
+   - Pemanah (PM): HANYA boleh bergerak jika opsi Jatah Gerak bernilai 1
+     (tidak bisa pakai 2 atau angka lain). Gerak lurus 1-2 petak, biaya 1.
+   - Kartu Domino selalu 6 & 6; kombinasi diacak bersama di awal (kedua
+     pemain sama), lalu di-reset & diacak ulang begitu semua opsi habis.
+   - Penjaga (PG): 1 per sisi; menjaga petak horizontal & vertikal sekitar
+     (jarak 1), hanya bisa jalan diagonal 1 petak.
    ========================================================================= */
 
 const ROWS = ['A','B','C','D','E','F','G'];
-const COLS = 7; // lebar papan (kolom 1..7) -- diubah dari 6 jadi 7 (papan sekarang 7x7).
+const COLS = 7;
 
-// Tabel Referensi Jatah Gerak (Bab VI.3) — direvisi balik ke rentang 1-4 (bukan
-// 1-3). Atas: 4 pecahan, total = 2 x Nilai Sisi Atas. Bawah: 3 pecahan, total =
-// Nilai Sisi Bawah.
 const DB_ATAS = {
   4: [[4,2,1,1],[3,3,1,1],[3,2,2,1],[2,2,2,2]],
   5: [[4,4,1,1],[4,3,2,1],[4,2,2,2],[3,3,3,1],[3,3,2,2]],
@@ -48,8 +23,7 @@ const DB_BAWAH = {
   6: [[4,1,1],[3,2,1],[2,2,2]],
 };
 
-// Jenis bidak baru (kode singkat dipakai di board state & pool jenis placement)
-const PIECE_TYPES = ['PL','PM','PH','PV','PJ','PJ']; // PJ muncul 2x -> 2 Prajurit per sisi
+const PIECE_TYPES = ['PL','PM','PG','PJ','PJ'];
 
 function cellId(r,c){ return `${ROWS[r]}${c}`; }
 function rOf(cell){ return ROWS.indexOf(cell[0]); }
@@ -57,13 +31,43 @@ function cOf(cell){ return parseInt(cell.slice(1)); }
 function inBoard(r,c){ return r>=0 && r<ROWS.length && c>=1 && c<=COLS; }
 
 function zoneOfRow(r){
-  if (r<=2) return 'p1';       // A,B,C = Merah
-  if (r===3) return 'neutral'; // D
-  return 'p2';                 // E,F,G = Biru
+  if (r<=2) return 'p1';
+  if (r===3) return 'neutral';
+  return 'p2';
 }
 function backRowOf(side){ return side==='p1' ? 0 : ROWS.length-1; }
 
-// ---------- Movement / geometry helpers (operate on a plain {cellId:{type,side}} board) ----------
+function mulberry32(seedStr){
+  let h = 2166136261 >>> 0;
+  const s = String(seedStr);
+  for (let i = 0; i < s.length; i++){
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  let a = h >>> 0;
+  return function(){
+    a |= 0;
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Acak kombinasi dari set 6 & 6 (gabungan DB_ATAS[6] + DB_BAWAH[6]) secara sinkron
+function generateSharedComboValues(seedStr, cycleIdx=0){
+  const rng = mulberry32(`${seedStr}::6-6-cycle::${cycleIdx}`);
+  const topList = DB_ATAS[6];
+  const botList = DB_BAWAH[6];
+  const topPick = topList[Math.floor(rng() * topList.length)];
+  const botPick = botList[Math.floor(rng() * botList.length)];
+  const combined = [...topPick, ...botPick];
+  for (let i = combined.length - 1; i > 0; i--){
+    const j = Math.floor(rng() * (i + 1));
+    [combined[i], combined[j]] = [combined[j], combined[i]];
+  }
+  return combined;
+}
 
 function isPathBlockedByAnyPiece(board, src, dest){
   let rStart=rOf(src), cStart=cOf(src), rEnd=rOf(dest), cEnd=cOf(dest);
@@ -87,9 +91,7 @@ function getPathCells(src,dest){
   }
   return cells;
 }
-// Jarak gerak LURUS doang (horizontal ATAU vertikal). Dipakai sbg basis gerak
-// SEMUA bidak; Prajurit dapet tambahan 1-langkah diagonal secara terpisah
-// (lihat moveCostForPiece).
+
 function moveCost(src,dest){
   let rStart=rOf(src), cStart=cOf(src), rEnd=rOf(dest), cEnd=cOf(dest);
   const dr = rEnd-rStart, dc = cEnd-cStart;
@@ -97,37 +99,48 @@ function moveCost(src,dest){
   if (dr===0 || dc===0) return Math.abs(dr)+Math.abs(dc);
   return -1;
 }
-// Biaya gerak spesifik per jenis bidak: bidak biasa cuma lurus; Prajurit (PJ)
-// tambahan boleh 1-langkah diagonal (cost dianggap 1).
+
 function moveCostForPiece(pieceType, src, dest){
+  const dr = rOf(dest)-rOf(src), dc = cOf(dest)-cOf(src);
+  if (dr===0 && dc===0) return -1;
+
+  if (pieceType==='PG'){
+    if (Math.abs(dr)===1 && Math.abs(dc)===1) return 1;
+    return -1;
+  }
+
   const straight = moveCost(src,dest);
+  if (pieceType==='PM'){
+    if (straight>=1 && straight<=2) return 1;
+    return -1;
+  }
+
   if (straight>=1) return straight;
   if (pieceType==='PJ'){
-    const dr = rOf(dest)-rOf(src), dc = cOf(dest)-cOf(src);
     if (Math.abs(dr)===1 && Math.abs(dc)===1) return 1;
   }
   return -1;
 }
-// Zona Blokade: apakah cellId sedang diradiasi Zona Blokade oleh Penjaga milik `side`
+
 function checkAuraBlockade(board, targetCell, side){
   const tr = rOf(targetCell), tc = cOf(targetCell);
   for (const key in board){
     const p = board[key];
     if (p.side !== side) continue;
     const pr = rOf(key), pc = cOf(key);
+    if (p.type==='PG'){
+      const sameRowAdj = pr===tr && Math.abs(pc-tc)===1;
+      const sameColAdj = pc===tc && Math.abs(pr-tr)===1;
+      if (sameRowAdj || sameColAdj) return true;
+    }
     if (p.type==='PH' && pr===tr && Math.abs(pc-tc)===1) return true;
     if (p.type==='PV' && pc===tc && Math.abs(pr-tr)===1) return true;
   }
   return false;
 }
 
-// Petak Aman: kalau Panglima lagi di salah satu 9 petak ini, dia kebal total
-// dari eliminasi Pemanah (bidak lain bebas nempatin petak ini, efeknya
-// eksklusif buat Panglima doang).
 const SAFE_CELLS = new Set(['B2','B4','B6','D2','D4','D6','F2','F4','F6']);
 
-// Jarak LURUS doang (row sama ATAU kolom sama) -- Pemanah gak lagi bisa
-// diagonal sama sekali. null kalau gak sejajar lurus.
 function straightDistance(a,b){
   const dr = rOf(b)-rOf(a), dc = cOf(b)-cOf(a);
   if (dr===0 && dc===0) return 0;
@@ -136,26 +149,18 @@ function straightDistance(a,b){
   return null;
 }
 
-// Garis pandang Pemanah dianggap bersih & valid kalau: (a) sejajar LURUS (row
-// atau kolom sama, gak diagonal), (b) jaraknya maksimal 3 petak, (c) Panglima
-// (toCell) TIDAK lagi di Petak Aman, (d) TIDAK ada bidak apa pun di petak
-// antara, (e) TIDAK ada Zona Blokade milik `defenderSide` di petak antara.
 function lineOfSightClear(board, fromCell, toCell, defenderSide){
   const dist = straightDistance(fromCell, toCell);
   if (dist===null || dist<1 || dist>3) return false;
   if (SAFE_CELLS.has(toCell)) return false;
   if (isPathBlockedByAnyPiece(board, fromCell, toCell)) return false;
   const cells = getPathCells(fromCell, toCell);
-  for (let i=0;i<cells.length-1;i++){ // kecualikan toCell sendiri
+  for (let i=0;i<cells.length-1;i++){
     if (checkAuraBlockade(board, cells[i], defenderSide)) return false;
   }
   return true;
 }
 
-// Apakah ADA Pemanah milik `attackerSide` yang punya garis pandang bersih ke
-// Panglima milik sisi lawannya? Dipakai 2 arah: (1) cek kemenangan (attacker=
-// sisi yang baru jalan), (2) cek blunder (attacker=musuh, ngecek Panglima sisi
-// yang baru jalan sendiri kena apa enggak).
 function pemanahHasLineToEnemyPanglima(board, attackerSide){
   const defenderSide = attackerSide==='p1' ? 'p2' : 'p1';
   const archers = Object.entries(board).filter(([c,p])=>p.side===attackerSide && p.type==='PM');
@@ -168,55 +173,26 @@ function pemanahHasLineToEnemyPanglima(board, attackerSide){
   return null;
 }
 
-// ---------- Celah Wajib (2 varian) ----------
-
-// Satu arah (dr,dc) dari `fromCell` dianggap "tertutup" oleh `side` HANYA
-// berdasarkan petak yang PALING DEKET (jarak 1) di arah itu: kalau petak itu
-// keisi bidak ATAU Zona Blokade MILIK `side` SENDIRI, arah itu tertutup TOTAL
-// -- soalnya bidak/aura di petak terdekat itu otomatis nutup transit ke semua
-// petak yang lebih jauh di belakangnya juga (satu petak makan-jalan ke petak
-// setelahnya, transitif), jadi petak yg lebih jauh gak relevan dicek lagi.
-// Kalau petak terdekat itu KOSONG atau keisi bidak LAWAN, arah itu dianggap
-// ada celah yang sah (posisi lawan bisa berubah kapan saja, itu bukan
-// tanggung jawab pemilik baris). Dipakai baik utk 8 arah (Panglima) maupun 4
-// arah (Markas).
 function raySealedByOwn(board, fromCell, dr, dc, side){
   const r = rOf(fromCell)+dr, c = cOf(fromCell)+dc;
-  if (!inBoard(r,c)) return true; // arah ini gak punya petak sama sekali -- gak bisa jadi "celah", anggap tertutup
+  if (!inBoard(r,c)) return true;
   const cell = cellId(r,c);
   const occ = board[cell];
   return (occ && occ.side===side) || checkAuraBlockade(board, cell, side);
 }
-const DIRS8 = [[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
 const DIRS4 = [[0,1],[0,-1],[1,0],[-1,0]];
 
-// Celah Wajib #1: Panglima sendiri gak boleh ditutup TOTAL (4 arah LURUS --
-// bukan 8 lagi, soalnya Pemanah udah gak bisa nyerang diagonal sama sekali)
-// oleh bidak/Zona Blokade sendiri -- harus nyisain minimal 1 arah kebuka.
 function wouldSealOwnPanglima(board, side){
   const entry = Object.entries(board).find(([c,p])=>p.side===side && p.type==='PL');
   if (!entry) return false;
   return DIRS4.every(([dr,dc])=>raySealedByOwn(board, entry[0], dr, dc, side));
 }
 
-// Celah Wajib #2: Markas sendiri gak boleh ditutup TOTAL (4 arah lurus, karena
-// Panglima cuma gerak lurus) oleh bidak/Zona Blokade sendiri.
 function wouldSealOwnMarkas(board, side, markasCell){
   if (!markasCell) return false;
   return DIRS4.every(([dr,dc])=>raySealedByOwn(board, markasCell, dr, dc, side));
 }
 
-// ---------- Prajurit vs Pemanah (pengepungan) ----------
-
-// Cek semua Pemanah milik `defenderSide` yang sekarang terkepung Prajurit
-// milik `attackerSide`. Pemanah gak punya arah blokade sendiri (beda dari
-// Penjaga), jadi dicek 2 pasang sisi berlawanan (atas-bawah ATAU kiri-kanan):
-// kalau kedua sisi pasangan itu DI DALAM papan, butuh 2 Prajurit (satu di tiap
-// sisi). Kalau Pemanah lagi di baris/kolom ujung, salah satu sisi pasangan itu
-// otomatis DI LUAR papan -- tembok papan dianggap gantiin Prajurit yang
-// kedua, jadi CUKUP 1 Prajurit di sisi yang masih di dalam papan buat trigger
-// eliminasi. Mengembalikan array cellId Pemanah yang harus dieliminasi.
-// Panggil ini SETELAH jatah gerak Operasi attackerSide abis dipakai.
 function findPincerCapturedArchers(board, attackerSide){
   const defenderSide = attackerSide==='p1' ? 'p2' : 'p1';
   const eliminated = [];
@@ -229,8 +205,8 @@ function findPincerCapturedArchers(board, attackerSide){
     const captured = pairs.some(([[r1,c1],[r2,c2]])=>{
       const in1 = inBoard(r1,c1), in2 = inBoard(r2,c2);
       if (in1 && in2) return isMyPJ(board[cellId(r1,c1)]) && isMyPJ(board[cellId(r2,c2)]);
-      if (in1 && !in2) return isMyPJ(board[cellId(r1,c1)]); // sisi ke-2 = tembok papan
-      if (!in1 && in2) return isMyPJ(board[cellId(r2,c2)]); // sisi ke-1 = tembok papan
+      if (in1 && !in2) return isMyPJ(board[cellId(r1,c1)]);
+      if (!in1 && in2) return isMyPJ(board[cellId(r2,c2)]);
       return false;
     });
     if (captured) eliminated.push(cell);
@@ -238,17 +214,20 @@ function findPincerCapturedArchers(board, attackerSide){
   return eliminated;
 }
 
-// ---------- Full legality check untuk satu langkah gerak ----------
-// Catatan: cek "hasil akhir ilegal" (blunder expose Panglima sendiri / Celah
-// Wajib) TIDAK dilakukan di sini -- itu dicek di level Operasi (network/bot),
-// karena harus nunggu jatah gerak abis dulu & butuh mekanisme Poin Ilegal +
-// undo. Fungsi ini cuma mengecek legalitas MEKANIS satu langkah.
-// `markasCell` (opsional) = {p1,p2} -- kalau dikasih, Markas MILIK SENDIRI
-// (markasCell[side]) gak boleh jadi tempat MENDARAT bidak sendiri (numpang
-// lewat/transit tetap boleh).
-function validateMove(board, side, srcCell, destCell, markasCell=null){
+// Pemanah (PM) HANYA boleh digerakkan bila opsi Jatah Gerak (`poolValue`) === 1.
+function validateMove(board, side, srcCell, destCell, markasCell=null, poolValue=null){
   const piece = board[srcCell];
   if (!piece || piece.side!==side) return {ok:false, reason:'Bukan bidak Anda.'};
+
+  if (piece.type==='PM'){
+    if (Number(poolValue)!==1){
+      return {ok:false, reason:'Pemanah hanya bisa memakai Jatah Gerak "1" (tidak bisa pakai "2").'};
+    }
+    const straight = moveCost(srcCell, destCell);
+    if (straight<1 || straight>2){
+      return {ok:false, reason:'Pemanah hanya bisa gerak lurus 1–2 petak.'};
+    }
+  }
 
   const cost = moveCostForPiece(piece.type, srcCell, destCell);
   if (cost<=0) return {ok:false, reason:'Gerakan tidak valid untuk bidak ini.'};
@@ -257,7 +236,7 @@ function validateMove(board, side, srcCell, destCell, markasCell=null){
     return {ok:false, reason:'Lintasan terhalang bidak lain.'};
   }
 
-  const pathCells = getPathCells(srcCell, destCell); // termasuk destCell di elemen terakhir
+  const pathCells = getPathCells(srcCell, destCell);
   const ownMarkas = markasCell && markasCell[side];
   if (ownMarkas && destCell===ownMarkas){
     return {ok:false, reason:'Markas sendiri tidak boleh ditempati bidak sendiri (numpang lewat boleh).'};
@@ -280,49 +259,70 @@ function validateMove(board, side, srcCell, destCell, markasCell=null){
   return {ok:true, cost};
 }
 
-// Enumerate semua tujuan legal (mekanis) buat bidak di srcCell, cost 1..maxSteps.
-function movesForPiece(board, side, srcCell, maxSteps, markasCell=null){
+function movesForPiece(board, side, srcCell, maxSteps, markasCell=null, poolValue=null){
   const piece = board[srcCell];
   if (!piece) return [];
+  if (piece.type==='PM' && Number(poolValue)!==1){
+    return [];
+  }
+
   const out = [];
   const r0 = rOf(srcCell), c0 = cOf(srcCell);
   const N = ROWS.length;
-  for (let c=1;c<=COLS;c++){
-    if (c===c0) continue;
-    const dest = cellId(r0,c);
-    const cost = moveCostForPiece(piece.type, srcCell, dest);
-    if (cost>=1 && cost<=maxSteps){
-      const chk = validateMove(board, side, srcCell, dest, markasCell);
-      if (chk.ok) out.push({dest, cost});
+
+  if (piece.type!=='PG'){
+    for (let c=1;c<=COLS;c++){
+      if (c===c0) continue;
+      const dest = cellId(r0,c);
+      const straight = moveCost(srcCell, dest);
+      if (piece.type==='PM'){
+        if (straight>=1 && straight<=2 && maxSteps>=1){
+          const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue);
+          if (chk.ok) out.push({dest, cost:1});
+        }
+      } else {
+        const cost = moveCostForPiece(piece.type, srcCell, dest);
+        if (cost>=1 && cost<=maxSteps){
+          const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue);
+          if (chk.ok) out.push({dest, cost});
+        }
+      }
+    }
+    for (let r=0;r<N;r++){
+      if (r===r0) continue;
+      const dest = cellId(r,c0);
+      const straight = moveCost(srcCell, dest);
+      if (piece.type==='PM'){
+        if (straight>=1 && straight<=2 && maxSteps>=1){
+          const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue);
+          if (chk.ok) out.push({dest, cost:1});
+        }
+      } else {
+        const cost = moveCostForPiece(piece.type, srcCell, dest);
+        if (cost>=1 && cost<=maxSteps){
+          const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue);
+          if (chk.ok) out.push({dest, cost});
+        }
+      }
     }
   }
-  for (let r=0;r<N;r++){
-    if (r===r0) continue;
-    const dest = cellId(r,c0);
-    const cost = moveCostForPiece(piece.type, srcCell, dest);
-    if (cost>=1 && cost<=maxSteps){
-      const chk = validateMove(board, side, srcCell, dest, markasCell);
-      if (chk.ok) out.push({dest, cost});
-    }
-  }
-  if (piece.type==='PJ' && maxSteps>=1){
+
+  if ((piece.type==='PJ' || piece.type==='PG') && maxSteps>=1){
     const diagSpots = [[r0-1,c0-1],[r0-1,c0+1],[r0+1,c0-1],[r0+1,c0+1]].filter(([r,c])=>inBoard(r,c));
     diagSpots.forEach(([r,c])=>{
       const dest = cellId(r,c);
-      const chk = validateMove(board, side, srcCell, dest, markasCell);
+      const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue);
       if (chk.ok) out.push({dest, cost:1});
     });
   }
   return out;
 }
 
-// Dipakai untuk render visual & AI — menandai wilayah gerak bebas Panglima tiap sisi.
 function tunnelSideForCell(r,c){
   const z = zoneOfRow(r);
   return (z==='p1' || z==='p2') ? z : null;
 }
 
-// Ikon SVG minimalis per bidak
 function pieceIcon(type){
   const icons = {
     PL: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -335,6 +335,10 @@ function pieceIcon(type){
           <path d="M5 3c0 8 3 13 3 18M5 3c5 3 8 8 8 9s-3 6-8 9"/>
           <line x1="6" y1="12" x2="20" y2="12"/>
           <path d="M20 12l-4-3M20 12l-4 3"/>
+        </svg>`,
+    PG: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l7 3v6c0 5-3.2 8.2-7 9.5-3.8-1.3-7-4.5-7-9.5V6l7-3z"/>
+          <path d="M12 8v8M8 12h8"/>
         </svg>`,
     PV: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
           <line x1="12" y1="3" x2="12" y2="21"/>
@@ -354,5 +358,5 @@ function pieceIcon(type){
   return icons[type] || '?';
 }
 function pieceName(type){
-  return { PL:'Panglima', PM:'Pemanah', PH:'Penjaga Sayap', PV:'Penjaga Poros', PJ:'Prajurit' }[type] || type;
+  return { PL:'Panglima', PM:'Pemanah', PG:'Penjaga', PH:'Penjaga Sayap', PV:'Penjaga Poros', PJ:'Prajurit' }[type] || type;
 }
