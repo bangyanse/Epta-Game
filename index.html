@@ -27,7 +27,7 @@
     --green: #2b8a57;
     --green-soft: rgba(43, 138, 87, 0.18);
 
-    --cell: clamp(46px, 8.2vw, 74px);
+    --cell: clamp(46px, 7.6vw, 72px);
     --shadow-float: 0 3px 10px rgba(37, 36, 34, 0.08);
   }
 
@@ -42,23 +42,22 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    padding: 16px;
+    padding: 72px 16px 150px;
     overflow-x: hidden;
   }
 
   /* FLOATING TOP-LEFT ICON BUTTONS */
   .top-floats {
     position: fixed;
-    top: 16px;
-    left: 16px;
+    top: 14px;
+    left: 14px;
     display: flex;
-    gap: 10px;
+    gap: 8px;
     z-index: 30;
   }
   .icon-btn {
-    width: 44px;
-    height: 44px;
+    width: 42px;
+    height: 42px;
     border-radius: 50%;
     background: var(--surface);
     border: 1px solid var(--line);
@@ -78,36 +77,36 @@
   /* FLOATING TOP-RIGHT PLAYER PILLS */
   .top-players {
     position: fixed;
-    top: 16px;
-    right: 16px;
+    top: 14px;
+    right: 14px;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 6px;
+    gap: 5px;
     z-index: 30;
   }
   .score-pill {
     display: inline-flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
-    padding: 7px 14px;
+    gap: 12px;
+    padding: 6px 13px;
     border-radius: 999px;
-    font-size: 0.82rem;
+    font-size: 0.78rem;
     font-weight: 800;
     color: #fff;
     box-shadow: var(--shadow-float);
-    min-width: 148px;
+    min-width: 146px;
   }
   .score-pill.p1 { background: var(--red); }
   .score-pill.p2 {
     background: var(--surface);
     color: var(--blue);
-    border: 2.5px solid var(--blue);
+    border: 2px solid var(--blue);
   }
   .meta-clock {
     font-family: 'JetBrains Mono', monospace;
-    font-size: 0.72rem;
+    font-size: 0.7rem;
     color: var(--ink-muted);
     padding-right: 4px;
   }
@@ -115,8 +114,8 @@
   /* FLOATING BOTTOM-LEFT RESIGN */
   .bottom-left-float {
     position: fixed;
-    bottom: 16px;
-    left: 16px;
+    bottom: 14px;
+    left: 14px;
     z-index: 30;
   }
   .resign-btn {
@@ -124,59 +123,57 @@
     color: var(--ink);
     border: 1px solid var(--line);
     border-radius: 10px;
-    padding: 9px 14px;
-    font-size: 0.82rem;
+    padding: 9px 13px;
+    font-size: 0.8rem;
     font-weight: 700;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     box-shadow: var(--shadow-float);
     cursor: pointer;
     margin: 0;
   }
   .resign-btn:hover { background: #fff; }
 
-  /* FLOATING BOTTOM-RIGHT ACTION CARD (MIRIP PANEL KANAN BAWAH DI GAMBAR) */
+  /* FLOATING BOTTOM-RIGHT ACTION CARD */
   .bottom-right-float {
     position: fixed;
-    bottom: 16px;
-    right: 16px;
-    width: min(310px, calc(100vw - 32px));
+    bottom: 14px;
+    right: 14px;
+    width: min(320px, calc(100vw - 118px));
     background: var(--red);
     color: #fff;
     border-radius: 14px;
-    padding: 14px 16px;
+    padding: 12px 15px;
     box-shadow: 0 8px 24px rgba(37, 36, 34, 0.18);
     z-index: 30;
     transition: background 0.2s;
   }
-  .bottom-right-float.side-p2 {
-    background: var(--blue);
-  }
+  .bottom-right-float.side-p2 { background: var(--blue); }
   .bottom-right-float.side-idle {
     background: var(--surface);
     color: var(--ink);
     border: 1px solid var(--line);
   }
   #banner {
-    font-size: 0.92rem;
+    font-size: 0.88rem;
     font-weight: 800;
-    line-height: 1.35;
-    margin-bottom: 4px;
+    line-height: 1.3;
+    margin-bottom: 3px;
   }
   #statusBar {
     font-family: 'JetBrains Mono', monospace;
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     opacity: 0.9;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
   .pool-mini-label {
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.6px;
-    opacity: 0.88;
-    margin-bottom: 6px;
+    letter-spacing: 0.5px;
+    opacity: 0.9;
+    margin-bottom: 5px;
   }
   #poolPanel {
     display: flex;
@@ -184,14 +181,14 @@
     gap: 6px;
   }
   .poolBtn {
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     border-radius: 8px;
     border: 1.5px solid rgba(255, 255, 255, 0.45);
     background: rgba(255, 255, 255, 0.16);
     color: #fff;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 0.92rem;
+    font-size: 0.88rem;
     font-weight: 800;
     padding: 0;
     margin: 0;
@@ -217,17 +214,16 @@
   }
   .poolBtn:disabled:not(.used) { opacity: 0.55; cursor: not-allowed; }
 
-  /* INLINE WARNING TOAST ABOVE BOTTOM-RIGHT BOX */
   #inlineWarn {
     position: fixed;
-    bottom: 158px;
-    right: 16px;
-    max-width: min(310px, calc(100vw - 32px));
+    bottom: 146px;
+    right: 14px;
+    max-width: min(320px, calc(100vw - 28px));
     background: #2b2a27;
     color: #fff;
     border-radius: 10px;
-    padding: 8px 12px;
-    font-size: 0.76rem;
+    padding: 7px 12px;
+    font-size: 0.75rem;
     font-weight: 600;
     box-shadow: var(--shadow-float);
     opacity: 0;
@@ -236,12 +232,12 @@
     z-index: 35;
   }
 
-  /* SLIDE-OUT TACTICAL DRAWER (FASE / CATATAN PERANG / RIWAYAT) */
+  /* SLIDE-OUT DRAWER (CATATAN PERANG / RIWAYAT / ATURAN) */
   .tactical-drawer {
     position: fixed;
-    top: 70px;
-    left: 16px;
-    width: min(340px, calc(100vw - 32px));
+    top: 66px;
+    left: 14px;
+    width: min(340px, calc(100vw - 28px));
     max-height: calc(100vh - 150px);
     overflow-y: auto;
     background: var(--surface);
@@ -257,13 +253,13 @@
   .drawer-section:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
   .drawer-section h3 {
     margin: 0 0 8px;
-    font-size: 0.78rem;
+    font-size: 0.76rem;
     text-transform: uppercase;
     letter-spacing: 0.7px;
     color: var(--ink-muted);
   }
 
-  /* LOBBY & CARD SELECT CARDS */
+  /* LOBBY & CARD SELECT */
   .clean-card {
     background: var(--surface);
     border: 1px solid var(--line);
@@ -273,7 +269,7 @@
   }
   .brand-header {
     text-align: center;
-    margin-bottom: 18px;
+    margin-bottom: 16px;
   }
   .brand-header h1 {
     margin: 0;
@@ -383,12 +379,14 @@
     color: var(--ink);
   }
 
-  /* MAIN BOARD CENTERPIECE */
+  /* MAIN GAME STAGE: BOARD + DIRECT PHASE CONTROL BAR */
   #gameArea {
     display: none;
     flex-direction: column;
     align-items: center;
     width: 100%;
+    max-width: 780px;
+    gap: 12px;
   }
 
   .board-outer {
@@ -550,11 +548,41 @@
     border-radius: 5px;
   }
 
-  /* COMPACT LEGEND UNDER BOARD */
-  .board-legend {
-    margin-top: 10px;
+  /* DIRECT PHASE CONTROLS BAR (ALWAYS VISIBLE IN GAME) */
+  .phase-bar {
+    width: 100%;
+    max-width: calc(var(--cell) * 7 + 22px);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px 16px;
+    box-shadow: var(--shadow-float);
+  }
+  .phase-bar-head {
     display: flex;
-    gap: 14px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  #phaseTitle {
+    margin: 0;
+    font-size: 0.78rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.7px;
+    color: var(--ink-muted);
+  }
+  #phaseControls {
+    font-size: 0.86rem;
+  }
+
+  /* COMPACT LEGEND */
+  .board-legend {
+    width: 100%;
+    max-width: calc(var(--cell) * 7 + 22px);
+    display: flex;
+    gap: 12px;
     flex-wrap: wrap;
     justify-content: center;
     font-size: 0.72rem;
@@ -615,18 +643,18 @@
   small.hint {
     color: var(--ink-muted);
     display: block;
-    margin-top: 6px;
-    font-size: 0.73rem;
+    margin-top: 4px;
+    font-size: 0.75rem;
     line-height: 1.45;
   }
 
   @media (max-width: 680px) {
-    body { justify-content: flex-start; padding-top: 74px; padding-bottom: 180px; }
+    body { padding-top: 68px; padding-bottom: 145px; }
     .top-players { gap: 4px; }
-    .score-pill { min-width: 112px; padding: 5px 10px; font-size: 0.75rem; }
+    .score-pill { min-width: 112px; padding: 5px 10px; font-size: 0.74rem; }
     .bottom-left-float { bottom: 12px; left: 12px; }
-    .bottom-right-float { bottom: 12px; right: 12px; width: calc(100vw - 122px); padding: 10px 12px; }
-    #inlineWarn { bottom: 148px; right: 12px; }
+    .bottom-right-float { bottom: 12px; right: 12px; width: calc(100vw - 116px); padding: 10px 12px; }
+    #inlineWarn { bottom: 140px; right: 12px; }
   }
 </style>
 </head>
@@ -637,7 +665,7 @@
   <button type="button" class="icon-btn" title="Kembali ke Lobi" onclick="if(confirm('Kembali ke lobi & muat ulang permainan?')) location.reload();">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
   </button>
-  <button type="button" id="btnToggleInfo" class="icon-btn" title="Panel Kontrol, Catatan Perang & Aturan" onclick="toggleDrawer()">
+  <button type="button" id="btnToggleInfo" class="icon-btn" title="Catatan Perang, Riwayat & Aturan" onclick="toggleDrawer()">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.8.8c0 1.7-2.3 2.2-2.3 4.2"/><circle cx="12" cy="17.2" r="0.8" fill="currentColor" stroke="none"/></svg>
   </button>
 </div>
@@ -649,12 +677,8 @@
   <div class="meta-clock" id="hudRound">EPTA · Kode Raja</div>
 </div>
 
-<!-- SLIDE-OUT TACTICAL DRAWER -->
+<!-- SLIDE-OUT DRAWER (CATATAN PERANG / RIWAYAT / ATURAN) -->
 <aside id="tacticalDrawer" class="tactical-drawer">
-  <div class="drawer-section">
-    <h3 id="phaseTitle">Kontrol Fase</h3>
-    <div id="phaseControls"></div>
-  </div>
   <div class="drawer-section">
     <h3>Catatan Perang</h3>
     <div id="tracePanel"></div>
@@ -734,12 +758,21 @@
     <div id="board"></div>
   </div>
 
+  <!-- LANGSUNG TERLIHAT DI BAWAH PAPAN: PILIH PENJAGA / INSTRUKSI FASE -->
+  <div class="phase-bar">
+    <div class="phase-bar-head">
+      <h2 id="phaseTitle">Fase</h2>
+      <button type="button" class="secondary" style="padding:4px 9px; font-size:0.72rem; margin:0;" onclick="toggleDrawer()">Catatan &amp; Log</button>
+    </div>
+    <div id="phaseControls"></div>
+  </div>
+
   <div class="board-legend">
     <span><i class="tp1"></i> Zona Merah</span>
     <span><i class="tp2"></i> Zona Biru</span>
     <span><i style="background:var(--red-soft); border:2px solid var(--red);"></i> Markas Merah</span>
     <span><i style="background:var(--blue-soft); border:2px solid var(--blue);"></i> Markas Biru</span>
-    <span><i style="background:var(--gold-soft); border:1.5px solid var(--gold);"></i> Petak Aman (Panglima kebal dari Pemanah)</span>
+    <span><i style="background:var(--gold-soft); border:1.5px solid var(--gold);"></i> Petak Aman</span>
   </div>
 </div>
 
@@ -758,7 +791,7 @@
 <div id="turnBox" class="bottom-right-float side-idle">
   <div id="banner">Menunggu...</div>
   <div id="statusBar"></div>
-  <div class="pool-mini-label">Cadangan Taktis · <button type="button" style="background:none; color:inherit; padding:0; margin:0; font-size:inherit; text-decoration:underline; display:inline;" onclick="toggleDrawer(true)">Fase &amp; Log</button></div>
+  <div class="pool-mini-label">Cadangan Taktis</div>
   <div id="poolPanel"></div>
 </div>
 
@@ -777,10 +810,6 @@
     drawer.classList.toggle('open', next);
     btn.classList.toggle('active', next);
   }
-
-  // Sinkronisasi ringan ke HUD pojok kanan atas & warna kartu aksi bawah tanpa mengubah logika game
-  const _origRenderAll = typeof renderAll === 'function' ? renderAll : null;
-  const _origStatusBar = typeof statusBar === 'function' ? statusBar : null;
 
   function syncTopHud(){
     const p1El = document.getElementById('hudP1');
@@ -812,3 +841,6 @@
 </script>
 </body>
 </html>
+```[cite: 1, 2, 3, 4, 5]
+
+Sekarang tiap kali masuk fase penempatan (`Markas`, `Panglima`, `Pemanah`, pilihan `Penjaga Sayap` / `Penjaga Poros`, dan `Prajurit`), tombol dan panduannya langsung muncul jelas di panel tepat di bawah papan[cite: 3].
