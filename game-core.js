@@ -1,17 +1,6 @@
 'use strict';
 /* =========================================================================
-   EPTA — KODE RAJA — core game logic (FULL REVISI v10)
-   - Domino 6 & 6: kombinasi diacak bersama (kedua pemain sama), di-reset
-     otomatis begitu semua angka kombinasi habis.
-   - Petak Aman (SAFE_CELLS): B4, D2, D4, D6, F4.
-   - Pemanah (PM): gerak 8 arah (1 poin = 1 petak); menang jika tepat 3 petak
-     (2 petak kosong di antara) dari Panglima musuh secara lurus H/V tanpa
-     halangan. Bisa di-revive di petak kosong di samping Panglima sendiri.
-   - Prajurit (PJ): gerak 8 arah (1 poin = 1 petak); membunuh Pemanah musuh
-     jika mengapit/mengerubuti dari 2 sisi berlawanan (termasuk tepi map).
-     Benteng (BN) maksimal 1 per pemain: 1 poin taruh/pindah, gratis hapus.
-   - Penjaga (PG): gerak diagonal saja; menjaga H/V sekitar; jika berhenti
-     dan ada bidak musuh di petak jagaannya, bidak musuh wajib geser 1 petak.
+   EPTA — KODE RAJA — core game logic (FULL REVISI v11)
    ========================================================================= */
 
 const ROWS = ['A','B','C','D','E','F','G'];
@@ -173,8 +162,6 @@ function straightDistance(a,b){
   return null;
 }
 
-// Menang jika Pemanah berada tepat 3 petak (2 petak kosong di antara) dari Panglima lawan
-// secara lurus horizontal/vertikal (bukan diagonal) tanpa halangan apapun.
 function lineOfSightClear(board, fromCell, toCell, defenderSide, walls=null){
   const dr = Math.abs(rOf(toCell) - rOf(fromCell));
   const dc = Math.abs(cOf(toCell) - cOf(fromCell));
@@ -217,8 +204,6 @@ function wouldSealOwnMarkas(board, side, markasCell, walls=null){
   return ORTHO_DIRS4.every(([dr,dc])=>raySealedByOwn(board, markasCell, dr, dc, side, walls));
 }
 
-// Prajurit membunuh Pemanah musuh jika mengerubuti dari 2 sisi berlawanan
-// (kiri-kanan atau atas-bawah, termasuk tepi pembatas map; bukan diagonal).
 function findPincerCapturedArchers(board, attackerSide, walls=null){
   const defenderSide = attackerSide==='p1' ? 'p2' : 'p1';
   const eliminated = [];
@@ -273,7 +258,6 @@ function forcedShiftTargetsForPiece(board, pieceCell, markasCell=null, walls=nul
   return out;
 }
 
-// Petak kosong di samping Panglima sendiri (8 arah) untuk revive Pemanah
 function availableArcherReviveCellsNearPanglima(board, side, markasCell=null, walls=null){
   const plEntry = Object.entries(board).find(([c,p])=> p && p.side===side && p.type==='PL');
   if (!plEntry) return [];
@@ -380,31 +364,36 @@ function tunnelSideForCell(r,c){
   return (z==='p1' || z==='p2') ? z : null;
 }
 
+function pieceSymbol(type){
+  return { PL:'👑', PM:'🏹', PG:'🛡️', PJ:'⚔️', BN:'🧱' }[type] || '•';
+}
+
 function pieceIcon(type){
   const icons = {
-    PL: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 18h16M4 18l-1.3-9.5L7.5 12l4.5-7.5 4.5 7.5 4.8-3.5L20 18"/>
-          <circle cx="4" cy="8" r="1.3" fill="currentColor" stroke="none"/>
-          <circle cx="12" cy="4" r="1.3" fill="currentColor" stroke="none"/>
-          <circle cx="20" cy="8" r="1.3" fill="currentColor" stroke="none"/>
+    PL: `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 20h18l1.5-10.5-5.5 3.8L14 5l-5 8.3-5.5-3.8L5 20z" fill="currentColor" fill-opacity="0.14"/>
+          <path d="M5 22.5h18"/>
+          <circle cx="14" cy="4.2" r="1.4" fill="currentColor" stroke="none"/>
         </svg>`,
-    PM: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M5 3c0 8 3 13 3 18M5 3c5 3 8 8 8 9s-3 6-8 9"/>
-          <line x1="6" y1="12" x2="20" y2="12"/>
-          <path d="M20 12l-4-3M20 12l-4 3"/>
+    PM: `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7 4.5c5.8 2.4 9.5 6.8 9.5 9.5s-3.7 7.1-9.5 9.5"/>
+          <path d="M7 4.5v19"/>
+          <line x1="7" y1="14" x2="23.5" y2="14"/>
+          <path d="M23.5 14l-4-3.5M23.5 14l-4 3.5"/>
         </svg>`,
-    PG: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3l7 3v6c0 5-3.2 8.2-7 9.5-3.8-1.3-7-4.5-7-9.5V6l7-3z"/>
-          <path d="M12 8v8M8 12h8"/>
+    PG: `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 3.5l8.5 3.6v6.8c0 5.6-3.8 9.4-8.5 10.8-4.7-1.4-8.5-5.2-8.5-10.8V7.1L14 3.5z" fill="currentColor" fill-opacity="0.14"/>
+          <path d="M14 9v10M9 14h10"/>
         </svg>`,
-    PJ: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="12" y1="2" x2="12" y2="14"/>
-          <path d="M7 14h10l-2 6h-6z"/>
+    PJ: `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 3.5l3.2 4.2-3.2 10.3-3.2-10.3L14 3.5z" fill="currentColor" fill-opacity="0.16"/>
+          <line x1="8.5" y1="18" x2="19.5" y2="18"/>
+          <line x1="14" y1="18" x2="14" y2="24.5"/>
         </svg>`,
-    BN: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="4" y="6" width="16" height="12" rx="2"/>
-          <line x1="4" y1="12" x2="20" y2="12"/>
-          <line x1="12" y1="6" x2="12" y2="12"/>
+    BN: `<svg viewBox="0 0 28 28" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4.5 8h4v3h3.5V8h4v3h3.5V8h4v15.5h-19V8z" fill="currentColor" fill-opacity="0.16"/>
+          <line x1="4.5" y1="15.5" x2="23.5" y2="15.5"/>
+          <line x1="14" y1="15.5" x2="14" y2="23.5"/>
         </svg>`,
   };
   return icons[type] || '?';
