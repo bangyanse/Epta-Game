@@ -3,820 +3,554 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>EPTA: Kode Raja</title>
+<title>EPTA — KODE RAJA (P2P PvP &amp; Bot)</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #ece8df;
-    --surface: #f8f6f1;
-    --surface-2: #f1ede4;
-    --ink: #252422;
-    --ink-muted: #6c6860;
-    --line: #d5cfc3;
-    --frame: #2b2a27;
-
-    --red: #c94a43;
-    --red-soft: rgba(201, 74, 67, 0.14);
-    --blue: #2d68b8;
-    --blue-soft: rgba(45, 104, 184, 0.15);
-    --gold: #c78d14;
-    --gold-soft: rgba(199, 141, 20, 0.16);
-    --green: #2b8a57;
-    --green-soft: rgba(43, 138, 87, 0.18);
-
-    --cell: clamp(46px, 7.6vw, 72px);
-    --shadow-float: 0 3px 10px rgba(37, 36, 34, 0.08);
+    --bg: #f4f1ea;
+    --surface: #ffffff;
+    --surface-2: #faf8f4;
+    --ink: #1e242b;
+    --ink-muted: #5f6772;
+    --line: #d9d3c7;
+    --red: #c0392b;
+    --red-soft: #fdecea;
+    --blue: #1f6feb;
+    --blue-soft: #e8f1fe;
+    --green: #1e7e46;
+    --green-soft: #e6f4ec;
+    --gold: #a87916;
+    --gold-soft: #fbf3dc;
+    --shadow: 0 2px 10px rgba(30, 36, 43, 0.06);
+    --radius: 10px;
   }
-
   * { box-sizing: border-box; }
-
   body {
-    margin: 0;
-    min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     background: var(--bg);
     color: var(--ink);
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 72px 16px 150px;
-    overflow-x: hidden;
-  }
-
-  .top-floats {
-    position: fixed;
-    top: 14px;
-    left: 14px;
-    display: flex;
-    gap: 8px;
-    z-index: 30;
-  }
-  .icon-btn {
-    width: 42px;
-    height: 42px;
-    border-radius: 50%;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    color: var(--ink);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    box-shadow: var(--shadow-float);
-    padding: 0;
     margin: 0;
-    transition: transform 0.12s, background 0.15s;
-  }
-  .icon-btn:hover { background: #fff; transform: translateY(-1px); }
-  .icon-btn.active { background: var(--ink); color: var(--surface); border-color: var(--ink); }
-
-  .top-players {
-    position: fixed;
-    top: 14px;
-    right: 14px;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 5px;
-    z-index: 30;
-  }
-  .score-pill {
-    display: inline-flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 6px 13px;
-    border-radius: 999px;
-    font-size: 0.78rem;
-    font-weight: 800;
-    color: #fff;
-    box-shadow: var(--shadow-float);
-    min-width: 146px;
-  }
-  .score-pill.p1 { background: var(--red); }
-  .score-pill.p2 {
-    background: var(--surface);
-    color: var(--blue);
-    border: 2px solid var(--blue);
-  }
-  .meta-clock {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.7rem;
-    color: var(--ink-muted);
-    padding-right: 4px;
-  }
-
-  .bottom-left-float {
-    position: fixed;
-    bottom: 14px;
-    left: 14px;
-    z-index: 30;
-  }
-  .resign-btn {
-    background: var(--surface);
-    color: var(--ink);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 9px 13px;
-    font-size: 0.8rem;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    box-shadow: var(--shadow-float);
-    cursor: pointer;
-    margin: 0;
-  }
-  .resign-btn:hover { background: #fff; }
-
-  .bottom-right-float {
-    position: fixed;
-    bottom: 14px;
-    right: 14px;
-    width: min(320px, calc(100vw - 118px));
-    background: var(--red);
-    color: #fff;
-    border-radius: 14px;
-    padding: 12px 15px;
-    box-shadow: 0 8px 24px rgba(37, 36, 34, 0.18);
-    z-index: 30;
-    transition: background 0.2s;
-  }
-  .bottom-right-float.side-p2 { background: var(--blue); }
-  .bottom-right-float.side-idle {
-    background: var(--surface);
-    color: var(--ink);
-    border: 1px solid var(--line);
-  }
-  #banner {
-    font-size: 0.88rem;
-    font-weight: 800;
-    line-height: 1.3;
-    margin-bottom: 3px;
-  }
-  #statusBar {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.68rem;
-    opacity: 0.9;
-    margin-bottom: 8px;
-  }
-  .pool-mini-label {
-    font-size: 0.68rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    opacity: 0.9;
-    margin-bottom: 5px;
-  }
-  #poolPanel {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .poolBtn {
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
-    border: 1.5px solid rgba(255, 255, 255, 0.45);
-    background: rgba(255, 255, 255, 0.16);
-    color: #fff;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.88rem;
-    font-weight: 800;
-    padding: 0;
-    margin: 0;
-    cursor: pointer;
-    transition: transform 0.1s, background 0.15s;
-  }
-  .side-idle .poolBtn {
-    background: var(--surface-2);
-    color: var(--ink);
-    border-color: var(--line);
-  }
-  .poolBtn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.28); transform: translateY(-1px); }
-  .poolBtn.active {
-    background: #fff;
-    color: var(--ink);
-    border-color: #fff;
-    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.22);
-  }
-  .poolBtn.used {
-    opacity: 0.28;
-    text-decoration: line-through;
-    cursor: not-allowed;
-  }
-  .poolBtn:disabled:not(.used) { opacity: 0.55; cursor: not-allowed; }
-
-  #inlineWarn {
-    position: fixed;
-    bottom: 146px;
-    right: 14px;
-    max-width: min(320px, calc(100vw - 28px));
-    background: #2b2a27;
-    color: #fff;
-    border-radius: 10px;
-    padding: 7px 12px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    box-shadow: var(--shadow-float);
-    opacity: 0;
-    transition: opacity 0.25s;
-    pointer-events: none;
-    z-index: 35;
-  }
-
-  .tactical-drawer {
-    position: fixed;
-    top: 66px;
-    left: 14px;
-    width: min(340px, calc(100vw - 28px));
-    max-height: calc(100vh - 150px);
-    overflow-y: auto;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 14px;
     padding: 16px;
-    box-shadow: 0 12px 30px rgba(37, 36, 34, 0.14);
-    z-index: 40;
-    display: none;
+    line-height: 1.45;
   }
-  .tactical-drawer.open { display: block; }
-  .drawer-section { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-  .drawer-section:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
-  .drawer-section h3 {
-    margin: 0 0 8px;
-    font-size: 0.76rem;
-    text-transform: uppercase;
-    letter-spacing: 0.7px;
-    color: var(--ink-muted);
+  h1, h2, h3 { margin: 0 0 8px 0; font-weight: 650; }
+  button {
+    font-family: inherit;
+    background: var(--ink);
+    color: #fff;
+    border: none;
+    padding: 8px 14px;
+    border-radius: 7px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 550;
+    transition: opacity 0.15s ease, transform 0.05s ease;
   }
-
-  .clean-card {
+  button:hover:not(:disabled) { opacity: 0.88; }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: 0.38; cursor: not-allowed; }
+  button.secondary {
     background: var(--surface);
+    color: var(--ink);
     border: 1px solid var(--line);
-    border-radius: 16px;
-    padding: 20px;
-    box-shadow: var(--shadow-float);
   }
-  .brand-header {
-    text-align: center;
-    margin-bottom: 16px;
+  button.secondary.active {
+    background: var(--gold-soft);
+    border-color: var(--gold);
+    color: var(--gold);
   }
-  .brand-header h1 {
-    margin: 0;
-    font-size: clamp(1.5rem, 3vw, 2rem);
-    font-weight: 800;
-    letter-spacing: 0.5px;
+  input {
+    font-family: inherit;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    font-size: 0.9rem;
+    background: var(--surface);
     color: var(--ink);
   }
-  .brand-header p {
-    margin: 4px 0 0;
-    font-size: 0.84rem;
-    color: var(--ink-muted);
+  small.hint { color: var(--ink-muted); display: block; margin-top: 6px; font-size: 0.8rem; }
+
+  .top-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .top-header h1 { font-size: 1.35rem; margin: 0; letter-spacing: -0.01em; }
+  #drawerToggle {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    padding: 7px 12px;
+    border-radius: 7px;
+    font-size: 0.88rem;
+    box-shadow: var(--shadow);
   }
 
-  #lobby {
-    width: 100%;
-    max-width: 920px;
+  .drawer-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 24, 30, 0.35);
+    z-index: 90;
+  }
+  .drawer-backdrop.open { display: block; }
+  .help-drawer {
+    position: fixed;
+    top: 0;
+    left: -340px;
+    width: 320px;
+    max-width: 88vw;
+    height: 100vh;
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+    box-shadow: 6px 0 24px rgba(0, 0, 0, 0.12);
+    z-index: 100;
+    padding: 18px;
+    overflow-y: auto;
+    transition: left 0.22s ease;
+  }
+  .help-drawer.open { left: 0; }
+  .drawer-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 14px;
+  }
+  .drawer-section { margin-bottom: 16px; }
+  .drawer-section h3 {
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-muted);
+    margin-bottom: 6px;
+  }
+  .legend-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.82rem;
+    margin: 5px 0;
+    color: var(--ink);
+  }
+  .legend-swatch {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px;
+    box-shadow: var(--shadow);
+  }
+  #lobby { max-width: 680px; margin: 0 auto; }
+  .lobby-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
     gap: 14px;
+    margin-top: 12px;
   }
-  .clean-card h2 {
-    margin: 0 0 8px;
-    font-size: 0.96rem;
-    font-weight: 800;
-  }
-
-  input[type=text] {
-    width: 100%;
-    padding: 10px 12px;
-    border-radius: 9px;
-    border: 1px solid var(--line);
-    background: #fff;
-    color: var(--ink);
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.84rem;
-    margin: 6px 0 10px;
-  }
-  input[type=text]:focus { outline: 2px solid var(--ink); border-color: var(--ink); }
-
-  button {
-    cursor: pointer;
-    border: none;
-    border-radius: 9px;
-    padding: 9px 14px;
-    font-family: inherit;
-    font-weight: 700;
-    font-size: 0.84rem;
-    background: var(--ink);
-    color: var(--surface);
-    margin: 3px 4px 3px 0;
-    transition: transform 0.1s, opacity 0.15s, background 0.15s;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-  }
-  button svg { vertical-align: middle; }
-  button:hover:not(:disabled) { opacity: 0.9; transform: translateY(-1px); }
-  button:disabled { opacity: 0.35; cursor: not-allowed; }
-  button.secondary {
+  .lobby-box {
     background: var(--surface-2);
-    color: var(--ink);
     border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px;
   }
-  button.secondary:hover:not(:disabled) { background: #e6e1d6; }
-  button.secondary.active, button.active {
-    background: var(--gold);
-    color: #fff;
-    border-color: var(--gold);
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .status-msg {
+    margin-top: 12px;
+    padding: 9px 12px;
+    border-radius: 7px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    font-size: 0.86rem;
   }
-  button.danger { background: var(--red); color: #fff; }
 
-  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-  .pill {
-    display: inline-block;
-    padding: 3px 9px;
-    border-radius: 999px;
-    font-size: 0.72rem;
-    font-weight: 700;
-    margin-bottom: 4px;
-  }
-  .pill.side-p1 { background: var(--red-soft); color: var(--red); }
-  .pill.side-p2 { background: var(--blue-soft); color: var(--blue); }
-
-  #connStatus { grid-column: 1 / -1; font-size: 0.84rem; line-height: 1.5; }
-
-  #cardSelectArea {
-    width: 100%;
-    max-width: 540px;
-  }
-  .split-options { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 12px; }
+  #cardSelectArea { display: none; max-width: 680px; margin: 0 auto; }
+  .split-options { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .split-opt {
-    background: var(--surface-2);
     border: 1px solid var(--line);
-    border-radius: 9px;
-    padding: 8px 12px;
-    cursor: pointer;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.85rem;
-    font-weight: 700;
+    background: var(--surface-2);
+    padding: 6px 12px;
+    border-radius: 7px;
+    font-size: 0.86rem;
   }
-  .split-opt:hover { border-color: var(--ink-muted); }
   .split-opt.chosen {
-    border-color: var(--gold);
-    background: var(--gold-soft);
-    color: var(--ink);
+    border-color: var(--green);
+    background: var(--green-soft);
+    color: var(--green);
+    font-weight: 650;
   }
 
   #gameArea {
     display: none;
-    flex-direction: column;
-    align-items: center;
-    width: 100%;
-    max-width: 780px;
-    gap: 12px;
+    gap: 18px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    max-width: 1180px;
+    margin: 0 auto;
   }
-
-  .board-outer {
+  .board-column { display: flex; flex-direction: column; gap: 8px; }
+  #statusBar {
     background: var(--surface);
-    border: 3px solid var(--frame);
-    border-radius: 18px;
-    padding: 8px;
-    box-shadow: 0 10px 28px rgba(37, 36, 34, 0.10);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 0.86rem;
+    font-weight: 550;
+    box-shadow: var(--shadow);
+  }
+  #banner {
+    background: var(--gold-soft);
+    border: 1px solid #e5cf94;
+    color: #5c4106;
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+  #inlineWarn {
+    min-height: 20px;
+    font-size: 0.83rem;
+    font-weight: 600;
+    color: var(--red);
+    transition: opacity 0.25s ease;
+    padding: 0 2px;
   }
 
   #board {
     display: grid;
-    grid-template-columns: repeat(7, var(--cell));
-    grid-template-rows: repeat(7, var(--cell));
-    gap: 0;
-    background: var(--surface);
-    width: fit-content;
+    grid-template-columns: repeat(7, 68px);
+    grid-template-rows: repeat(7, 68px);
+    gap: 3px;
+    background: #cfc8ba;
+    padding: 6px;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
   }
-
   .cell {
     background: var(--surface);
-    border-right: 1.5px solid var(--line);
-    border-bottom: 1.5px solid var(--line);
+    border-radius: 6px;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     position: relative;
-    cursor: default;
     user-select: none;
-    transition: background 0.14s;
+    font-size: 0.75rem;
+    border: 2px solid transparent;
+    transition: transform 0.08s ease, box-shadow 0.12s ease, border-color 0.12s ease;
   }
-  .cell:nth-child(7n) { border-right: none; }
-  .cell:nth-last-child(-n+7) { border-bottom: none; }
-
-  .cell.zone-p1 { background: #fbf3f2; }
-  .cell.zone-p2 { background: #f2f6fb; }
-  .cell.zone-neutral { background: var(--surface); }
-
-  .cell.tunnel-p1 {
-    background-image: repeating-linear-gradient(45deg, rgba(201, 74, 67, 0.10) 0 5px, transparent 5px 11px);
+  .cell .coord {
+    position: absolute;
+    top: 3px;
+    left: 5px;
+    font-size: 0.62rem;
+    color: #8a929c;
+    font-weight: 600;
   }
-  .cell.tunnel-p2 {
-    background-image: repeating-linear-gradient(45deg, rgba(45, 104, 184, 0.10) 0 5px, transparent 5px 11px);
-  }
-
-  .cell.markas-p1 {
-    box-shadow: inset 0 0 0 3px var(--red);
-    background-color: var(--red-soft);
-  }
-  .cell.markas-p2 {
-    box-shadow: inset 0 0 0 3px var(--blue);
-    background-color: var(--blue-soft);
-  }
-  .cell.markas-p1::before, .cell.markas-p2::before {
-    content: 'MARKAS';
+  .cell.zone-p1 { background: #fdf6f5; }
+  .cell.zone-p2 { background: #f5f9fe; }
+  .cell.zone-neutral { background: #f7f6f2; }
+  .cell.tunnel-p1 { box-shadow: inset 0 0 0 1px rgba(192, 57, 43, 0.22); }
+  .cell.tunnel-p2 { box-shadow: inset 0 0 0 1px rgba(31, 111, 235, 0.22); }
+  .cell.safe-cell { background: var(--gold-soft); }
+  .cell.safe-cell::after {
+    content: "AMAN";
     position: absolute;
     bottom: 2px;
-    left: 0;
-    right: 0;
-    text-align: center;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.44rem;
-    font-weight: 800;
-    letter-spacing: 0.5px;
-    pointer-events: none;
+    right: 4px;
+    font-size: 0.52rem;
+    font-weight: 700;
+    color: var(--gold);
+    letter-spacing: 0.03em;
+  }
+  .cell.markas-p1 { border: 2px dashed var(--red); }
+  .cell.markas-p2 { border: 2px dashed var(--blue); }
+  .cell.markas-p1::before, .cell.markas-p2::before {
+    content: "MARKAS";
+    position: absolute;
+    bottom: 2px;
+    left: 4px;
+    font-size: 0.5rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
   }
   .cell.markas-p1::before { color: var(--red); }
   .cell.markas-p2::before { color: var(--blue); }
 
-  .cell.safe-cell {
-    background-color: var(--gold-soft);
-    box-shadow: inset 0 0 0 1.5px rgba(199, 141, 20, 0.55);
-  }
-  .cell.safe-cell.markas-p1, .cell.safe-cell.markas-p2 {
-    box-shadow: inset 0 0 0 2px rgba(199, 141, 20, 0.65), inset 0 0 0 4px currentColor;
-  }
-
   .cell.clickable { cursor: pointer; }
-  .cell.clickable:hover { background-color: rgba(37, 36, 34, 0.05); }
+  .cell.clickable:hover { border-color: #9aa3ae; }
   .cell.selected {
-    background-color: var(--gold-soft);
-    box-shadow: inset 0 0 0 2.5px var(--gold);
-    z-index: 2;
+    border-color: var(--gold) !important;
+    background: var(--gold-soft) !important;
+    box-shadow: 0 0 0 2px rgba(168, 121, 22, 0.25);
   }
   .cell.legal-target {
-    background-color: var(--green-soft);
-    box-shadow: inset 0 0 0 2px var(--green);
+    border-color: var(--green) !important;
+    background: var(--green-soft) !important;
+    box-shadow: inset 0 0 0 1px var(--green);
   }
-  .cell.legal-target:hover { background-color: rgba(43, 138, 87, 0.28); }
+  .cell.legal-target:hover { transform: scale(1.03); }
 
-  @keyframes invalidPulse {
-    0% { background-color: rgba(201, 74, 67, 0.35); box-shadow: inset 0 0 0 3px var(--red); }
-    100% { background-color: transparent; box-shadow: inset 0 0 0 3px transparent; }
+  @keyframes flashRed {
+    0%, 100% { background: inherit; box-shadow: none; }
+    25%, 75% { background: var(--red-soft); box-shadow: inset 0 0 0 2px var(--red); }
   }
-  .cell.invalid-flash { animation: invalidPulse 0.55s ease-out; }
-
-  .cell .coord {
-    position: absolute;
-    top: 2px;
-    left: 4px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.56rem;
-    color: var(--ink-muted);
-    opacity: 0.75;
-    pointer-events: none;
-  }
+  .cell.invalid-flash { animation: flashRed 0.55s ease; }
 
   .piece {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    width: calc(var(--cell) * 0.66);
-    height: calc(var(--cell) * 0.66);
-    position: relative;
-    transition: transform 0.14s ease;
-  }
-  .cell.clickable:hover .piece { transform: scale(1.06); }
-  .piece .ico { display: flex; align-items: center; justify-content: center; }
-  .piece .ico svg { width: 20px; height: 20px; }
-  .piece .lbl {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.48rem;
-    font-weight: 800;
-    letter-spacing: 0.3px;
+    gap: 1px;
+    padding: 3px 6px;
+    border-radius: 7px;
+    font-weight: 700;
     line-height: 1;
-    margin-top: 1px;
+    z-index: 2;
   }
-
+  .piece .ico { display: flex; align-items: center; justify-content: center; height: 20px; }
+  .piece .lbl { font-size: 0.64rem; letter-spacing: 0.03em; opacity: 0.9; }
   .piece-p1 {
-    background: var(--red);
-    color: #fff;
-    box-shadow: 0 2px 6px rgba(201, 74, 67, 0.32);
+    background: var(--red-soft);
+    color: var(--red);
+    border: 1.5px solid rgba(192, 57, 43, 0.45);
   }
   .piece-p2 {
-    background: var(--blue);
-    color: #fff;
-    box-shadow: 0 2px 6px rgba(45, 104, 184, 0.32);
-  }
-  .piece.shape-PL {
-    border-radius: 50%;
-    outline: 2.5px solid var(--gold);
-    outline-offset: 2px;
-  }
-  .piece.shape-PM {
-    border-radius: 6px;
-    width: calc(var(--cell) * 0.54);
-    height: calc(var(--cell) * 0.54);
-    transform: rotate(45deg);
-  }
-  .cell.clickable:hover .piece.shape-PM { transform: rotate(45deg) scale(1.06); }
-  .piece.shape-PM .ico, .piece.shape-PM .lbl { transform: rotate(-45deg); }
-  .piece.shape-PG, .piece.shape-PH, .piece.shape-PV {
-    border-radius: 7px;
-    border: 2px dashed rgba(255, 255, 255, 0.75);
-  }
-  .piece.shape-PJ {
-    border-radius: 5px;
+    background: var(--blue-soft);
+    color: var(--blue);
+    border: 1.5px solid rgba(31, 111, 235, 0.45);
   }
 
-  .phase-bar {
-    width: 100%;
-    max-width: calc(var(--cell) * 7 + 22px);
+  .side-panel {
+    flex: 1;
+    min-width: 300px;
+    max-width: 420px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .panel-box {
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 12px 16px;
-    box-shadow: var(--shadow-float);
+    border-radius: var(--radius);
+    padding: 13px 14px;
+    box-shadow: var(--shadow);
   }
-  .phase-bar-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 4px;
-  }
-  #phaseTitle {
-    margin: 0;
-    font-size: 0.78rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.7px;
-    color: var(--ink-muted);
-  }
-  #phaseControls {
-    font-size: 0.86rem;
-  }
-
-  .board-legend {
-    width: 100%;
-    max-width: calc(var(--cell) * 7 + 22px);
-    display: flex;
-    gap: 12px;
-    flex-wrap: wrap;
-    justify-content: center;
-    font-size: 0.72rem;
-    color: var(--ink-muted);
-  }
-  .board-legend span { display: inline-flex; align-items: center; gap: 5px; }
-  .board-legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
-  .board-legend i.tp1 { background: #fbf3f2; border: 1px solid rgba(201,74,67,0.5); }
-  .board-legend i.tp2 { background: #f2f6fb; border: 1px solid rgba(45,104,184,0.5); }
-
-  #tracePanel {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.8rem;
-    line-height: 1.65;
-    background: var(--surface-2);
-    border: 1px solid var(--line);
+  .panel-box h3 { font-size: 0.95rem; margin-bottom: 8px; }
+  #poolPanel { display: flex; gap: 8px; flex-wrap: wrap; }
+  .poolBtn {
+    min-width: 44px;
+    height: 40px;
+    font-size: 1rem;
+    font-weight: 700;
     border-radius: 8px;
-    padding: 8px 10px;
-  }
-  #logPanel {
     background: var(--surface-2);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 8px 10px;
-    height: 150px;
-    overflow-y: auto;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.72rem;
-    line-height: 1.5;
     color: var(--ink);
+    border: 1.5px solid var(--line);
   }
-  #logPanel div { border-bottom: 1px dashed var(--line); padding: 3px 0; }
+  .poolBtn:hover:not(:disabled) { border-color: var(--ink); background: #efece6; }
+  .poolBtn.active {
+    background: var(--gold);
+    color: #fff;
+    border-color: var(--gold);
+  }
+  .poolBtn.used {
+    opacity: 0.32;
+    text-decoration: line-through;
+    background: #ece9e2;
+  }
+
+  #tracePanel { font-size: 0.84rem; display: flex; flex-direction: column; gap: 4px; }
+  #logPanel {
+    height: 165px;
+    overflow-y: auto;
+    font-size: 0.79rem;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 8px 10px;
+    color: var(--ink-muted);
+  }
+  #logPanel div { padding: 2px 0; border-bottom: 1px dashed #e6e2d8; }
+  #logPanel div:last-child { border-bottom: none; }
 
   #overlay {
     display: none;
     position: fixed;
     inset: 0;
-    background: rgba(37, 36, 34, 0.55);
-    backdrop-filter: blur(3px);
-    z-index: 60;
+    background: rgba(20, 24, 30, 0.55);
     align-items: center;
     justify-content: center;
+    z-index: 200;
     padding: 16px;
   }
   #overlayBox {
     background: var(--surface);
-    border: 2px solid var(--frame);
-    border-radius: 16px;
+    color: var(--ink);
     padding: 24px;
-    max-width: 400px;
+    border-radius: 12px;
+    max-width: 420px;
     width: 100%;
     text-align: center;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
-  }
-
-  small.hint {
-    color: var(--ink-muted);
-    display: block;
-    margin-top: 4px;
-    font-size: 0.75rem;
-    line-height: 1.45;
-  }
-
-  @media (max-width: 680px) {
-    body { padding-top: 68px; padding-bottom: 145px; }
-    .top-players { gap: 4px; }
-    .score-pill { min-width: 112px; padding: 5px 10px; font-size: 0.74rem; }
-    .bottom-left-float { bottom: 12px; left: 12px; }
-    .bottom-right-float { bottom: 12px; right: 12px; width: calc(100vw - 116px); padding: 10px 12px; }
-    #inlineWarn { bottom: 140px; right: 12px; }
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+    border: 1px solid var(--line);
   }
 </style>
 </head>
 <body>
 
-<div class="top-floats">
-  <button type="button" class="icon-btn" title="Kembali ke Lobi" onclick="if(confirm('Kembali ke lobi & muat ulang permainan?')) location.reload();">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
-  </button>
-  <button type="button" id="btnToggleInfo" class="icon-btn" title="Catatan Perang, Riwayat & Aturan" onclick="toggleDrawer()">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.8.8c0 1.7-2.3 2.2-2.3 4.2"/><circle cx="12" cy="17.2" r="0.8" fill="currentColor" stroke="none"/></svg>
-  </button>
+<div class="top-header">
+  <button id="drawerToggle" type="button" aria-label="Buka panduan dan legenda">☰ Panduan &amp; Legenda</button>
+  <h1>EPTA — KODE RAJA</h1>
 </div>
 
-<div class="top-players">
-  <div class="score-pill p1"><span>Merah</span><span id="hudP1">—</span></div>
-  <div class="score-pill p2"><span id="hudP2Name">Biru</span><span id="hudP2">—</span></div>
-  <div class="meta-clock" id="hudRound">EPTA · Kode Raja</div>
-</div>
+<div id="drawerBackdrop" class="drawer-backdrop"></div>
+<aside id="helpDrawer" class="help-drawer" aria-label="Panduan dan legenda">
+  <div class="drawer-head">
+    <h2 style="margin:0;font-size:1.05rem;">Panduan &amp; Legenda</h2>
+    <button id="drawerClose" type="button" class="secondary" style="padding:4px 10px;">✕</button>
+  </div>
 
-<aside id="tacticalDrawer" class="tactical-drawer">
   <div class="drawer-section">
-    <h3>Catatan Perang</h3>
-    <div id="tracePanel"></div>
+    <h3>Legenda Papan</h3>
+    <div class="legend-row"><span class="legend-swatch" style="background:#fdf6f5;border-color:#e5b8b3;"></span> Zona Merah (Baris A–C)</div>
+    <div class="legend-row"><span class="legend-swatch" style="background:#f5f9fe;border-color:#b8d0f5;"></span> Zona Biru (Baris E–G)</div>
+    <div class="legend-row"><span class="legend-swatch" style="background:#f7f6f2;"></span> Zona Netral (Baris D)</div>
+    <div class="legend-row"><span class="legend-swatch" style="background:var(--gold-soft);border-color:#e5cf94;"></span> Petak Aman (B4, D2, D4, D6, F4)</div>
+    <div class="legend-row"><span class="legend-swatch" style="border:2px dashed var(--red);"></span> Markas Merah &nbsp;/&nbsp; <span class="legend-swatch" style="border:2px dashed var(--blue);"></span> Markas Biru</div>
   </div>
-  <div class="drawer-section">
-    <h3>Riwayat Operasi</h3>
-    <div id="logPanel"></div>
-  </div>
+
   <div class="drawer-section">
     <h3>Aturan Singkat</h3>
     <small class="hint" style="margin-top:0;">
-      • <b>Panglima (PL)</b>: gerak lurus seperti awal; menang jika menembus <b>Markas</b> lawan.<br>
-      • <b>Penjaga (PG)</b>: 1 bidak per sisi; menjaga petak horizontal &amp; vertikal sekitar, tapi <b>hanya bisa jalan diagonal</b>.<br>
-      • <b>Pemanah (PM)</b>: gerak lurus 1–2 petak khusus saat memakai <b>Jatah Gerak bernilai 1</b>; tembakan lurus maks 3 petak (kebal di <b>Petak Aman</b>).<br>
-      • <b>Prajurit (PJ)</b>: kepung Pemanah lawan di 2 sisi berlawanan (atau sisi + tepi papan).<br>
+      • <b>Kombinasi 6 &amp; 6</b>: diacak sama di awal untuk kedua pemain; otomatis di-reset &amp; diacak ulang bila semua angka habis.<br>
+      • <b>Panglima (PL)</b>: gerak lurus; menang jika menembus <b>Markas</b> lawan.<br>
+      • <b>Pemanah (PM)</b>: gerak 8 arah (1 poin = 1 petak); menang jika tepat 3 petak (2 petak kosong di antara) dari Panglima musuh secara lurus H/V tanpa halangan. Bisa di-revive di petak kosong di samping Panglima sendiri.<br>
+      • <b>Prajurit (PJ) &amp; Benteng (BN)</b>: gerak 8 arah (1 poin = 1 petak); membunuh Pemanah musuh jika mengapit 2 sisi berlawanan (termasuk tepi map). Maksimal <b>1 Benteng/pemain</b> (1 poin taruh/pindah, gratis hapus).<br>
+      • <b>Penjaga (PG)</b>: gerak diagonal saja; menjaga H/V sekitar; jika berhenti dan ada bidak musuh di petak jagaannya, bidak musuh wajib geser 1 petak.<br>
       • <b>2 Poin Ilegal</b> = kalah otomatis.
+    </small>
+  </div>
+
+  <div class="drawer-section">
+    <h3>Koneksi P2P (PeerJS)</h3>
+    <small class="hint" style="margin-top:0;">
+      • Koneksi langsung antar-browser (WebRTC) tanpa server game.<br>
+      • Jika gagal terhubung, coba refresh halaman atau ganti jaringan salah satu pihak.
     </small>
   </div>
 </aside>
 
-<div style="width:100%; max-width:920px;">
-  <div class="brand-header" id="mainBrandHeader">
-    <h1>EPTA — KODE RAJA</h1>
-    <p>Permainan papan strategi giliran · P2P langsung atau latihan melawan Bot</p>
-  </div>
-</div>
+<div id="lobby" class="card">
+  <h2>Mulai Pertandingan</h2>
+  <small class="hint">Main P2P langsung dengan teman atau uji coba melawan Bot.</small>
 
-<div id="lobby">
-  <div class="clean-card">
-    <h2>1. Buat Room (Biru)</h2>
-    <small class="hint" style="margin-top:0;">Menempatkan bidak kedua &amp; jalan kedua tiap ronde.</small>
-    <input type="text" id="customRoomCode" placeholder="Kode room custom (opsional)">
-    <button id="btnHost" style="width:100%;">Buat Room Baru</button>
-    <div id="hostCodeBox" style="display:none; margin-top:10px; padding-top:10px; border-top:1px solid var(--line);">
-      <div class="pill side-p2">Kode Room kamu:</div>
-      <div class="row" style="gap:6px;">
-        <input type="text" id="hostCodeDisplay" readonly style="flex:1; margin:0;">
-        <button type="button" class="secondary" style="margin:0;" onclick="navigator.clipboard?.writeText(document.getElementById('hostCodeDisplay').value); this.textContent='Tersalin'; setTimeout(()=>this.textContent='Salin',1400);">Salin</button>
+  <div class="lobby-box" style="margin-top:12px;">
+    <b>Lawan Bot (Lokal, Instan)</b>
+    <div class="row" style="margin-top:8px;">
+      <button id="btnPlayBotRed" type="button">Main Lawan Bot (Jadi Merah — Jalan Duluan)</button>
+      <button id="btnPlayBotBlue" type="button" class="secondary">Main Lawan Bot (Jadi Biru)</button>
+    </div>
+  </div>
+
+  <div class="lobby-grid">
+    <div class="lobby-box">
+      <b>1. Buat Room (Host)</b>
+      <div style="margin-top:8px;">
+        <input id="customRoomCode" placeholder="Kode room kustom (opsional)" style="width:100%;">
       </div>
-      <small class="hint">Bagikan kode ini ke temanmu lalu tunggu terhubung.</small>
+      <div style="margin-top:8px;">
+        <button id="btnHost" type="button">Buat Room Baru</button>
+      </div>
+      <div id="hostErrorBox" class="status-msg" style="display:none;color:var(--red);background:var(--red-soft);"></div>
+      <div id="hostCodeBox" style="display:none;margin-top:10px;">
+        <small class="hint" style="margin-top:0;">Bagikan kode room ini ke temanmu:</small>
+        <input id="hostCodeDisplay" readonly style="width:100%;font-weight:700;margin-top:4px;">
+      </div>
     </div>
-    <div id="hostErrorBox" style="display:none; color:var(--red); font-size:.8rem; margin-top:8px;"></div>
-  </div>
 
-  <div class="clean-card">
-    <h2>2. Gabung Room (Merah)</h2>
-    <small class="hint" style="margin-top:0;">Menempatkan bidak duluan &amp; jalan duluan Ronde 1.</small>
-    <input type="text" id="joinCodeInput" placeholder="Tempel kode room teman di sini">
-    <button id="btnJoin" style="width:100%;">Gabung</button>
-    <div id="joinErrorBox" style="display:none; color:var(--red); font-size:.8rem; margin-top:8px;"></div>
-  </div>
-
-  <div class="clean-card">
-    <h2>3. Lawan Bot</h2>
-    <small class="hint" style="margin-top:0; margin-bottom:10px;">Latihan offline melawan AI. Merah selalu mulai duluan.</small>
-    <div class="row">
-      <button id="btnPlayBotRed" class="secondary" style="flex:1;">Main Merah</button>
-      <button id="btnPlayBotBlue" class="secondary" style="flex:1;">Main Biru</button>
+    <div class="lobby-box">
+      <b>2. Gabung Room</b>
+      <div class="row" style="margin-top:8px;">
+        <input id="joinCodeInput" placeholder="Masukkan kode room..." style="flex:1;min-width:140px;">
+        <button id="btnJoin" type="button">Gabung</button>
+      </div>
+      <div id="joinErrorBox" class="status-msg" style="display:none;color:var(--red);background:var(--red-soft);"></div>
     </div>
   </div>
 
-  <div id="connStatus" class="clean-card" style="display:none;"></div>
+  <div id="connStatus" class="status-msg" style="display:none;"></div>
 </div>
 
-<div id="cardSelectArea" class="clean-card" style="display:none;">
-  <h2>Kartu Domino</h2>
-  <div id="topSelectUI"></div>
-  <div id="bottomSelectUI"></div>
-  <button id="btnLockCard" disabled style="margin-top:8px;">Kunci Nilai</button>
-  <div id="cardReadyStatus" style="margin-top:8px; font-size:.8rem; color:var(--ink-muted);"></div>
+<div id="cardSelectArea" class="card">
+  <h2>Persiapan Kombinasi Domino 6 &amp; 6</h2>
+  <div id="topSelectUI" style="margin-top:10px;"></div>
+  <div id="bottomSelectUI" style="margin-top:10px;"></div>
+  <div style="margin-top:14px;">
+    <button id="btnLockCard" type="button">Mulai Bermain</button>
+    <span id="cardReadyStatus" style="margin-left:10px;font-size:0.86rem;color:var(--ink-muted);"></span>
+  </div>
 </div>
 
 <div id="gameArea">
-  <div class="board-outer">
+  <div class="board-column">
+    <div id="statusBar"></div>
+    <div id="banner">Menunggu...</div>
+    <div id="inlineWarn"></div>
     <div id="board"></div>
   </div>
 
-  <div class="phase-bar">
-    <div class="phase-bar-head">
-      <h2 id="phaseTitle">Fase</h2>
-      <button type="button" class="secondary" style="padding:4px 9px; font-size:0.72rem; margin:0;" onclick="toggleDrawer()">Catatan &amp; Log</button>
+  <div class="side-panel">
+    <div class="panel-box">
+      <h3 id="phaseTitle">Fase</h3>
+      <div id="phaseControls"></div>
     </div>
-    <div id="phaseControls"></div>
+    <div class="panel-box">
+      <h3>Cadangan Taktis (Jatah Gerak)</h3>
+      <div id="poolPanel"></div>
+      <small class="hint">Klik angka yang tersedia untuk memulai operasi, lalu pilih bidak atau aksi.</small>
+    </div>
+    <div class="panel-box">
+      <h3>Jejak Publik Jatah Gerak</h3>
+      <div id="tracePanel"></div>
+    </div>
+    <div class="panel-box">
+      <h3>Riwayat Operasi</h3>
+      <div id="logPanel"></div>
+    </div>
   </div>
-
-  <div class="board-legend">
-    <span><i class="tp1"></i> Zona Merah</span>
-    <span><i class="tp2"></i> Zona Biru</span>
-    <span><i style="background:var(--red-soft); border:2px solid var(--red);"></i> Markas Merah</span>
-    <span><i style="background:var(--blue-soft); border:2px solid var(--blue);"></i> Markas Biru</span>
-    <span><i style="background:var(--gold-soft); border:1.5px solid var(--gold);"></i> Petak Aman</span>
-  </div>
-</div>
-
-<div class="bottom-left-float">
-  <button type="button" class="resign-btn" onclick="if(confirm('Menyerah dan kembali ke lobi?')) location.reload();">
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
-    Resign
-  </button>
-</div>
-
-<div id="inlineWarn"></div>
-
-<div id="turnBox" class="bottom-right-float side-idle">
-  <div id="banner">Menunggu...</div>
-  <div id="statusBar"></div>
-  <div class="pool-mini-label">Cadangan Taktis</div>
-  <div id="poolPanel"></div>
 </div>
 
 <div id="overlay">
   <div id="overlayBox"></div>
 </div>
 
-<script src="game-core.js"></script>
-<script src="game-bot.js"></script>
-<script src="game-network.js"></script>
 <script>
-  function toggleDrawer(forceOpen){
-    const drawer = document.getElementById('tacticalDrawer');
-    const btn = document.getElementById('btnToggleInfo');
-    const next = typeof forceOpen === 'boolean' ? forceOpen : !drawer.classList.contains('open');
-    drawer.classList.toggle('open', next);
-    btn.classList.toggle('active', next);
-  }
-
-  function syncTopHud(){
-    const p1El = document.getElementById('hudP1');
-    const p2El = document.getElementById('hudP2');
-    const p2NameEl = document.getElementById('hudP2Name');
-    const roundEl = document.getElementById('hudRound');
-    const turnBox = document.getElementById('turnBox');
-    const brandHdr = document.getElementById('mainBrandHeader');
-
-    if (typeof G !== 'undefined'){
-      if (brandHdr) brandHdr.style.display = (G.phase === 'lobby') ? 'block' : 'none';
-      if (p1El) p1El.textContent = `Sisa ${G.turnsLeft?.p1 ?? 7} · Ilegal ${G.illegalPoints?.p1 ?? 0}/2`;
-      if (p2El) p2El.textContent = `Sisa ${G.turnsLeft?.p2 ?? 7} · Ilegal ${G.illegalPoints?.p2 ?? 0}/2`;
-      if (p2NameEl) p2NameEl.textContent = (G.mode === 'bot' && Bot?.side === 'p2') ? 'Biru (Bot)' : 'Biru';
-      if (roundEl) roundEl.textContent = `Ronde ${G.round ?? 1}/3 · Kamu: ${G.mySide === 'p1' ? 'Merah' : (G.mySide === 'p2' ? 'Biru' : '—')}`;
-      if (turnBox){
-        turnBox.classList.remove('side-p1', 'side-p2', 'side-idle');
-        if (G.phase === 'battle' || G.phase === 'setupPlacement'){
-          const active = G.phase === 'setupPlacement' ? G.placementSeq?.[G.placementIndex] : G.activeSide;
-          turnBox.classList.add(active === 'p1' ? 'side-p1' : 'side-p2');
-        } else {
-          turnBox.classList.add('side-idle');
-        }
-      }
-    }
-  }
-
-  setInterval(syncTopHud, 200);
+  (function(){
+    const drawer = document.getElementById('helpDrawer');
+    const backdrop = document.getElementById('drawerBackdrop');
+    const openBtn = document.getElementById('drawerToggle');
+    const closeBtn = document.getElementById('drawerClose');
+    function openDrawer(){ drawer.classList.add('open'); backdrop.classList.add('open'); }
+    function closeDrawer(){ drawer.classList.remove('open'); backdrop.classList.remove('open'); }
+    openBtn.addEventListener('click', openDrawer);
+    closeBtn.addEventListener('click', closeDrawer);
+    backdrop.addEventListener('click', closeDrawer);
+  })();
 </script>
+<script src="game-core.js"></script>
+<script src="game-network.js"></script>
+<script src="game-bot.js"></script>
 </body>
 </html>
