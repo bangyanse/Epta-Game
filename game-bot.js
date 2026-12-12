@@ -36,8 +36,9 @@ const Bot = {
           const src = cur.cell;
           G.boardPieces[dest] = G.boardPieces[src];
           delete G.boardPieces[src];
+          G.lastAnimatedCell = dest;
           G.forcedShiftQueue.shift();
-          log(`[Geser Wajib/Bot] ${pieceName(cur.piece.type)} bergeser dari ${src} ke ${dest}.`);
+          logShortMove(cur.piece.type, 1, dest);
           renderBoard();
           if (G.forcedShiftQueue.length === 0){
             finalizeOperationIfDone(cur.moverSide);
@@ -138,6 +139,7 @@ const Bot = {
         const dest = targets[0];
         G.boardPieces[dest] = G.boardPieces[item.cell];
         delete G.boardPieces[item.cell];
+        G.lastAnimatedCell = dest;
         handleMessage({ type:'forcedShift', side:item.piece.side, src:item.cell, dest });
       }
     });
@@ -154,6 +156,7 @@ const Bot = {
     const chosenSpot = shuffle(spots)[0];
     this.beginOperation(freeIdx);
     G.boardPieces[chosenSpot] = { type:'PM', side:this.side };
+    G.lastAnimatedCell = chosenSpot;
     handleMessage({ type:'archerRevive', side:this.side, cell:chosenSpot });
     this.finalizeOperation();
     return true;
@@ -177,13 +180,13 @@ const Bot = {
       this.activePoolIdx = null;
       this.ensurePoolForCurrentRound();
       renderBoard();
-      endGame(mySide, 'Pemanah berada tepat 3 petak lurus (2 petak kosong di antara) dari Panglima lawan!');
+      endGame(mySide, 'Pemanah berada tepat 3 petak lurus dari Panglima lawan!');
       return;
     }
     const capturedArchers = findPincerCapturedArchers(G.boardPieces, mySide, G.walls);
     if (capturedArchers.length){
       capturedArchers.forEach(ac=>{
-        log(`[${sideLabel(mySide)}] Pemanah lawan di ${ac} tereliminasi (dikerubuti dari 2 sisi berlawanan)!`);
+        log(`❌1${ac}`);
         delete G.boardPieces[ac];
       });
       renderBoard();
@@ -200,7 +203,7 @@ const Bot = {
     G.walls = this.wallsBeforeOperation || {};
     G.illegalPoints[this.side] = (G.illegalPoints[this.side]||0) + 1;
     const pts = G.illegalPoints[this.side];
-    log(`[Ilegal] ${sideLabel(this.side)} (Bot): ${reasonText}. Jatah gerak diulang. Poin Ilegal: ${pts}/2.`);
+    log(`⚠️${pts}${G.markasCell[this.side] || 'A1'}`);
     renderBoard();
     if (pts>=2){
       endGame(this.enemySide, `${sideLabel(this.side)} kena Poin Ilegal ke-2 — kalah otomatis.`);
@@ -277,7 +280,6 @@ const Bot = {
       if (freeIdx>=0){
         this.pool[freeIdx].used = true;
         this.ensurePoolForCurrentRound();
-        log(`[${sideLabel(this.side)}/Bot] tidak menemukan gerakan legal sama sekali — Jatah Gerak tetap dianggap terpakai.`);
         advanceTurn(this.side, this.pool[freeIdx]?.value ?? null);
       } else {
         advanceTurn(this.side, null);
