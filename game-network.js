@@ -9,17 +9,19 @@ const G = {
   isHost:false, mySide:null,
   phase:'lobby',
   boardPieces:{},
+  // 5 aksi penempatan/sisi (5x2 = 10 aksi total):
+  // Markas -> Panglima (PL) -> Pemanah (PM) -> Penjaga (PG) -> Prajurit (PJ)
   placedTypesBySide:{p1:[], p2:[]},
   guardOrderBySide:{p1:null, p2:null},
-  placementSeq: Array.from({length:12}, (_,i)=> i%2===0 ? 'p1':'p2'),
+  placementSeq: Array.from({length:10}, (_,i)=> i%2===0 ? 'p1':'p2'),
   placementIndex:0,
   armedPlaceType:null,
   markasCell:{p1:null, p2:null},
+  initialArcherCell:{p1:null, p2:null},
   round:1,
   turnsLeft:{p1:7, p2:7},
   activeSide:'p1',
   illegalPoints:{p1:0, p2:0},
-  // Domino selalu 6 & 6; kombinasi diacak bersama di awal dan di-reset tiap habis
   sharedAtasVal:6, sharedBawahVal:6,
   comboSeed:null,
   comboCycle:0,
@@ -315,7 +317,7 @@ function renderComboRollUI(){
     `<div class="split-options"><div class="split-opt chosen">Kombinasi Awal (Sama): [ ${vals.join(', ')} ]</div></div>`;
 
   document.getElementById('bottomSelectUI').innerHTML =
-    `<small class="hint">Begitu seluruh angka kombinasi habis dipakai, kombinasi otomatis di-reset dan diacak ulang untuk kedua pemain.</small>`;
+    `<small class="hint">Satu Jatah Gerak hanya untuk satu bidak. Setelah semua kombinasi habis, kombinasi akan diacak ulang otomatis.</small>`;
 
   const btn = document.getElementById('btnLockCard');
   btn.textContent = 'Mulai Bermain';
@@ -351,12 +353,13 @@ function startPlacementPhase(){
   document.getElementById('gameArea').style.display = 'flex';
   renderBoard();
   renderPlacementControls();
-  log(`=== Fase Penempatan Bidak dimulai (Merah duluan) · Kombinasi [ ${G.myPool.map(s=>s.value).join(', ')} ] ===`);
+  log(`=== Fase Penempatan 4 Bidak dimulai (Merah duluan) · Kombinasi [ ${G.myPool.map(s=>s.value).join(', ')} ] ===`);
 }
 
 function currentPlacementSide(){ return G.placementSeq[G.placementIndex]; }
 
-const PLACEMENT_ORDER = ['MARKAS','PL','PM','PG','PJ','PJ'];
+// 5 aksi/sisi (4 pion + 1 Markas): Markas -> Panglima -> Pemanah -> Penjaga -> Prajurit
+const PLACEMENT_ORDER = ['MARKAS','PL','PM','PG','PJ'];
 function placementStepKind(side){
   return PLACEMENT_ORDER[G.placedTypesBySide[side].length];
 }
@@ -371,12 +374,12 @@ function renderPlacementControls(){
     PL:'menempatkan Panglima',
     PM:'menempatkan Pemanah',
     PG:'menempatkan Penjaga',
-    PJ:'menempatkan Prajurit',
+    PJ:'menempatkan Prajurit (1-satunya)',
   }[kind];
   banner(mine ? `Giliran Anda ${stepLabel}.` : `Menunggu ${sideLabel(side)} ${stepLabel}...`);
   const box = document.getElementById('phaseControls');
   box.innerHTML='';
-  document.getElementById('phaseTitle').textContent = 'Persiapan Awal — Penempatan Bidak & Markas';
+  document.getElementById('phaseTitle').textContent = 'Persiapan Awal — Penempatan 4 Bidak & Markas';
   if (G.mode==='bot' && side===Bot.side && G.phase==='setupPlacement'){
     setTimeout(()=>safeBotCall(()=>Bot.takePlacementTurn()), 500);
   }
@@ -393,8 +396,10 @@ function renderPlacementControls(){
   const desc = kind==='PG'
     ? 'Klik petak kosong di zona Anda untuk menempatkan Penjaga (menjaga horizontal & vertikal sekitar; jalan diagonal).'
     : (kind==='PM'
-      ? 'Klik petak kosong di baris ujung Anda untuk menempatkan Pemanah (hanya bisa gerak pakai Jatah Gerak "1", tidak bisa pakai "2").'
-      : `Klik petak kosong di zona Anda untuk menempatkan ${pieceName(kind)}.`);
+      ? 'Klik petak kosong di baris ujung Anda untuk menempatkan Pemanah (bisa gerak dengan poin gerak berapa pun; jika gugur akan hidup lagi di ronde berikutnya).'
+      : (kind==='PJ'
+        ? 'Klik petak kosong di zona Anda untuk menempatkan Prajurit (jika berjarak 1 petak dari Pemanah musuh, Pemanah musuh langsung mati).'
+        : `Klik petak kosong di zona Anda untuk menempatkan ${pieceName(kind)}.`));
   const p = document.createElement('div');
   p.innerHTML = `<small class="hint">${desc}</small>`;
   box.appendChild(p);
@@ -440,6 +445,7 @@ function onCellClickPlacement(cell){
   }
 
   G.boardPieces[cell] = { type, side: G.mySide };
+  if (type==='PM') G.initialArcherCell[G.mySide] = cell;
   G.placedTypesBySide[G.mySide].push(type);
   G.armedPlaceType = null;
   G.placementIndex++;
@@ -511,8 +517,8 @@ function renderBattleControls(){
     box.innerHTML = '<small class="hint">Bukan giliran Anda.</small>';
   } else if (G.remainingSteps>0){
     const val = activePoolValue();
-    banner(`Jatah Gerak ${val} aktif (sisa ${G.remainingSteps}). Klik bidak Anda lalu klik petak tujuan.`);
-    box.innerHTML = '<small class="hint">Pemanah (PM) hanya boleh memakai Jatah Gerak "1" (tidak bisa pakai "2"). Penjaga (PG) jalan diagonal 1 petak.</small>';
+    banner(`Jatah Gerak ${val} aktif (untuk 1 bidak). Klik bidak Anda lalu klik petak tujuan.`);
+    box.innerHTML = '<small class="hint">Satu Jatah Gerak hanya untuk 1 bidak. Pemanah (PM) bisa gerak sejauh poin gerak apa pun. Prajurit (PJ) jarak 1 mengeliminasi Pemanah musuh.</small>';
   } else {
     banner('Operasi Anda: pilih satu Jatah Gerak di panel Cadangan Taktis untuk mulai melangkah.');
     box.innerHTML = '<small class="hint">Pilih Jatah Gerak di pojok kanan bawah dulu.</small>';
@@ -525,11 +531,6 @@ function onCellClickBattle(cell){
   const piece = G.boardPieces[cell];
   if (!G.selectedCell){
     if (!piece || piece.side!==G.mySide) return;
-    if (piece.type==='PM' && Number(activePoolValue())!==1){
-      flashInvalid(cell);
-      warnInline('Pemanah hanya boleh pakai Jatah Gerak "1" (tidak bisa pakai "2").');
-      return;
-    }
     G.selectedCell = cell;
     renderAll();
     return;
@@ -538,7 +539,7 @@ function onCellClickBattle(cell){
 
   const check = validateMove(G.boardPieces, G.mySide, G.selectedCell, cell, G.markasCell, activePoolValue());
   if (!check.ok){ flashInvalid(cell); warnInline(check.reason); return; }
-  if (check.cost > G.remainingSteps){ flashInvalid(cell); warnInline('Jarak ini melebihi sisa alokasi Jatah Gerak Anda saat ini.'); return; }
+  if (check.cost > G.remainingSteps){ flashInvalid(cell); warnInline('Jarak ini melebihi nilai Jatah Gerak yang dipilih.'); return; }
 
   const movedType = G.boardPieces[G.selectedCell].type;
   G.boardPieces[cell] = G.boardPieces[G.selectedCell];
@@ -546,7 +547,8 @@ function onCellClickBattle(cell){
   send({type:'move', side:G.mySide, src:G.selectedCell, dest:cell});
   log(`[${sideLabel(G.mySide)}] ${pieceName(movedType)} bergeser ke ${cell}.`);
 
-  G.remainingSteps -= check.cost;
+  // Satu Jatah Gerak hanya untuk satu bidak: langsung habiskan jatah gerak setelah 1 bidak melangkah
+  G.remainingSteps = 0;
   G.selectedCell = null;
 
   if (movedType==='PL' && cell===G.markasCell[otherSide(G.mySide)]){
@@ -554,14 +556,9 @@ function onCellClickBattle(cell){
     return endGame(G.mySide, 'Panglima berhasil menembus Markas lawan!');
   }
 
-  if (G.remainingSteps===0){
-    finalizeOperationIfDone(G.mySide);
-  } else {
-    renderAll();
-  }
+  finalizeOperationIfDone(G.mySide);
 }
 
-// Reset & acak ulang kombinasi begitu seluruh slot habis dipakai
 function checkAndReshufflePoolIfExhausted(){
   if (G.myPool.length && G.myPool.every(s=>s.used)){
     const nextCycle = G.comboCycle + 1;
@@ -594,10 +591,11 @@ function finalizeOperationIfDone(mySide){
     endGame(mySide, 'Pemanah berhasil sejajar bersih ke Panglima lawan — Eliminasi!');
     return;
   }
-  const capturedArchers = findPincerCapturedArchers(G.boardPieces, mySide);
+  // Cek eliminasi Pemanah musuh yang berjarak 1 petak dari Prajurit kita
+  const capturedArchers = findAdjacentCapturedArchers(G.boardPieces, mySide);
   if (capturedArchers.length){
     capturedArchers.forEach(ac=>{
-      log(`[${sideLabel(mySide)}] Pemanah lawan di ${ac} tereliminasi (dikepung Prajurit)!`);
+      log(`[${sideLabel(mySide)}] Pemanah lawan di ${ac} tereliminasi (berjarak 1 petak dari Prajurit)!`);
       delete G.boardPieces[ac];
     });
     send({type:'guardsEliminated', side:mySide, cells:capturedArchers});
@@ -662,6 +660,26 @@ function advanceTurn(sideThatActed, usedValue){
   }
 }
 
+// Respawn Pemanah yang sempat mati saat ronde baru dimulai
+function respawnFallenArchersForNewRound(){
+  ['p1','p2'].forEach(side=>{
+    const hasArcher = Object.values(G.boardPieces).some(p=>p.side===side && p.type==='PM');
+    if (hasArcher) return;
+    const backRow = backRowOf(side);
+    const candidates = [];
+    if (G.initialArcherCell[side]) candidates.push(G.initialArcherCell[side]);
+    for (let c=1;c<=COLS;c++){
+      const cell = cellId(backRow, c);
+      if (!candidates.includes(cell)) candidates.push(cell);
+    }
+    const spawnCell = candidates.find(cell=> !G.boardPieces[cell] && cell!==G.markasCell[side]);
+    if (spawnCell){
+      G.boardPieces[spawnCell] = { type:'PM', side };
+      log(`[Ronde ${G.round}] Pemanah ${sideLabel(side)} kembali hadir di ${spawnCell}!`);
+    }
+  });
+}
+
 function handleMessage(msg){
   switch(msg.type){
     case 'syncSeed':
@@ -695,6 +713,7 @@ function handleMessage(msg){
 
     case 'place':
       G.boardPieces[msg.cell] = { type: msg.pieceType, side: msg.side };
+      if (msg.pieceType==='PM') G.initialArcherCell[msg.side] = msg.cell;
       if ((msg.pieceType==='PH' || msg.pieceType==='PV' || msg.pieceType==='PG') && !G.guardOrderBySide[msg.side]){
         G.guardOrderBySide[msg.side] = msg.pieceType;
       }
@@ -738,7 +757,7 @@ function handleMessage(msg){
     case 'guardsEliminated':
       msg.cells.forEach(cell=>{
         delete G.boardPieces[cell];
-        log(`[${sideLabel(msg.side)}] Pemanah lawan di ${cell} tereliminasi (dikepung Prajurit)!`);
+        log(`[${sideLabel(msg.side)}] Pemanah lawan di ${cell} tereliminasi (berjarak 1 petak dari Prajurit)!`);
       });
       renderBoard();
       break;
@@ -774,7 +793,7 @@ function startRoundTransition(){
   const box = document.getElementById('phaseControls');
   let readyLabel;
   if (G.round === 1){
-    banner('Ronde 1 selesai! Lanjut Ronde 2.');
+    banner('Ronde 1 selesai! Lanjut Ronde 2 (Pemanah yang gugur akan kembali hadir).');
     readyLabel = 'Siap Lanjut Ronde 2';
   } else if (G.round === 2){
     banner('Ronde 2 selesai tanpa pemenang! Bersiap ke Ronde 3 (Sudden Death).');
@@ -804,6 +823,7 @@ function checkBothRoundReady(){
       G.round = 3;
       log('=== Ronde 3 (Sudden Death) dimulai — Merah jalan duluan ===');
     }
+    respawnFallenArchersForNewRound();
     G.turnsLeft = {p1:7, p2:7};
     if (!G.myPool.length || G.myPool.every(s=>s.used)){
       applySharedCombo(G.comboCycle + 1);
