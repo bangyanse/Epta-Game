@@ -27,10 +27,28 @@ const Bot = {
       G.peerReadyValue = true;
       G.peerReadySplit = true;
       checkBothReadyStart();
+    } else if (msg.type === 'forcedShift'){
+      if (G.forcedShiftQueue.length > 0 && G.forcedShiftQueue[0].piece.side === this.side){
+        const cur = G.forcedShiftQueue[0];
+        const targets = forcedShiftTargetsForPiece(G.boardPieces, cur.cell, G.markasCell, G.walls);
+        if (targets.length){
+          const dest = targets[0];
+          const src = cur.cell;
+          G.boardPieces[dest] = G.boardPieces[src];
+          delete G.boardPieces[src];
+          G.forcedShiftQueue.shift();
+          log(`[Geser Wajib/Bot] ${pieceName(cur.piece.type)} bergeser dari ${src} ke ${dest}.`);
+          renderBoard();
+          if (G.forcedShiftQueue.length === 0){
+            finalizeOperationIfDone(cur.moverSide);
+          } else {
+            renderAll();
+          }
+        }
+      }
     }
   },
 
-  // 5 aksi/sisi: Markas -> Panglima -> Pemanah -> Penjaga -> Prajurit
   takePlacementTurn(){
     if (G.phase!=='setupPlacement' || currentPlacementSide()!==this.side) return;
     const kind = placementStepKind(this.side);
@@ -53,11 +71,11 @@ const Bot = {
   },
 
   pickPlacementCell(type){
-    const isEmpty = (cell)=>!G.boardPieces[cell] && cell!==G.markasCell[this.side];
+    const isEmpty = (cell)=>!G.boardPieces[cell] && !G.walls[cell] && cell!==G.markasCell[this.side];
     const isSafe = (cell)=>{
       if (type!=='PG' && type!=='PJ') return true;
       const testBoard = {...G.boardPieces, [cell]: {type, side:this.side}};
-      return !wouldSealOwnPanglima(testBoard, this.side);
+      return !wouldSealOwnPanglima(testBoard, this.side, G.walls);
     };
     const backRow = backRowOf(this.side);
     const midRow = this.side==='p1' ? 1 : ROWS.length-2;
@@ -99,41 +117,73 @@ const Bot = {
 
   findThreatToOwnPanglima(board){
     board = board || G.boardPieces;
-    return pemanahHasLineToEnemyPanglima(board, this.enemySide);
+    return pemanahHasLineToEnemyPanglima(board, this.enemySide, G.walls);
   },
 
   beginOperation(idx){
     this.activePoolIdx = idx;
     this.boardBeforeOperation = (()=>{ const c={}; for(const k in G.boardPieces) c[k]={...G.boardPieces[k]}; return c; })();
+    this.wallsBeforeOperation = (()=>{ const c={}; for(const k in G.walls) c[k]={...G.walls[k]}; return c; })();
   },
+
   applyMove(src, dest){
     handleMessage({type:'move', side:this.side, src, dest});
   },
+
+  resolveBotForcedShifts(){
+    const trapped = findEnemyPiecesInGuardZone(G.boardPieces, this.side);
+    trapped.forEach(item=>{
+      const targets = forcedShiftTargetsForPiece(G.boardPieces, item.cell, G.markasCell, G.walls);
+      if (targets.length){
+        const dest = targets[0];
+        G.boardPieces[dest] = G.boardPieces[item.cell];
+        delete G.boardPieces[item.cell];
+        handleMessage({ type:'forcedShift', side:item.piece.side, src:item.cell, dest });
+      }
+    });
+  },
+
+  tryReviveOwnArcher(){
+    const hasArcher = Object.values(G.boardPieces).some(p=>p && p.side===this.side && p.type==='PM');
+    if (hasArcher) return false;
+    const spots = availableArcherReviveCellsNearPanglima(G.boardPieces, this.side, G.markasCell, G.walls);
+    if (!spots.length) return false;
+    const freeIdx = this.pool.findIndex(s=>!s.used);
+    if (freeIdx < 0) return false;
+
+    const chosenSpot = shuffle(spots)[0];
+    this.beginOperation(freeIdx);
+    G.boardPieces[chosenSpot] = { type:'PM', side:this.side };
+    handleMessage({ type:'archerRevive', side:this.side, cell:chosenSpot });
+    this.finalizeOperation();
+    return true;
+  },
+
   finalizeOperation(){
     if (G.gameEnded) return;
     const mySide = this.side, enemySide = this.enemySide;
-    const selfBlunder = pemanahHasLineToEnemyPanglima(G.boardPieces, enemySide);
-    const sealPL = wouldSealOwnPanglima(G.boardPieces, mySide);
-    const sealMK = wouldSealOwnMarkas(G.boardPieces, mySide, G.markasCell[mySide]);
+    const selfBlunder = pemanahHasLineToEnemyPanglima(G.boardPieces, enemySide, G.walls);
+    const sealPL = wouldSealOwnPanglima(G.boardPieces, mySide, G.walls);
+    const sealMK = wouldSealOwnMarkas(G.boardPieces, mySide, G.markasCell[mySide], G.walls);
     if (selfBlunder || sealPL || sealMK){
       const reason = selfBlunder ? 'blunder — Panglima kena garis Pemanah lawan'
         : (sealPL ? 'melanggar Celah Wajib (Panglima)' : 'melanggar Celah Wajib (Markas)');
       this.revertOperation(reason);
       return;
     }
-    const win = pemanahHasLineToEnemyPanglima(G.boardPieces, mySide);
+    const win = pemanahHasLineToEnemyPanglima(G.boardPieces, mySide, G.walls);
     if (win){
       this.pool[this.activePoolIdx].used = true;
       this.activePoolIdx = null;
       this.ensurePoolForCurrentRound();
       renderBoard();
-      endGame(mySide, 'Pemanah berhasil sejajar bersih ke Panglima lawan — Eliminasi!');
+      endGame(mySide, 'Pemanah berada tepat 3 petak lurus (2 petak kosong di antara) dari Panglima lawan!');
       return;
     }
-    const capturedArchers = findAdjacentCapturedArchers(G.boardPieces, mySide);
+    const capturedArchers = findPincerCapturedArchers(G.boardPieces, mySide, G.walls);
     if (capturedArchers.length){
       capturedArchers.forEach(ac=>{
-        log(`[${sideLabel(mySide)}] Pemanah lawan di ${ac} tereliminasi (berjarak 1 petak dari Prajurit)!`);
+        log(`[${sideLabel(mySide)}] Pemanah lawan di ${ac} tereliminasi (dikerubuti dari 2 sisi berlawanan)!`);
         delete G.boardPieces[ac];
       });
       renderBoard();
@@ -144,8 +194,10 @@ const Bot = {
     this.ensurePoolForCurrentRound();
     advanceTurn(mySide, usedVal);
   },
+
   revertOperation(reasonText){
     G.boardPieces = this.boardBeforeOperation;
+    G.walls = this.wallsBeforeOperation || {};
     G.illegalPoints[this.side] = (G.illegalPoints[this.side]||0) + 1;
     const pts = G.illegalPoints[this.side];
     log(`[Ilegal] ${sideLabel(this.side)} (Bot): ${reasonText}. Jatah gerak diulang. Poin Ilegal: ${pts}/2.`);
@@ -156,6 +208,7 @@ const Bot = {
     }
     setTimeout(()=>safeBotCall(()=>this.retryOperation()), 300);
   },
+
   retryOperation(){
     const idx = this.activePoolIdx;
     const poolVal = this.pool[idx]?.value ?? null;
@@ -168,9 +221,9 @@ const Bot = {
       advanceTurn(this.side, poolVal);
       return;
     }
-    // 1 Jatah Gerak = 1 bidak (tidak ada gerakan kedua)
     this.applyMove(first.src, first.dest);
     if (G.gameEnded) return;
+    if (G.boardPieces[first.dest]?.type === 'PG') this.resolveBotForcedShifts();
     this.finalizeOperation();
   },
 
@@ -185,6 +238,7 @@ const Bot = {
         this.beginOperation(rescue.poolIdx);
         this.applyMove(rescue.src, rescue.dest);
         if (G.gameEnded) return;
+        if (G.boardPieces[rescue.dest]?.type === 'PG') this.resolveBotForcedShifts();
         this.finalizeOperation();
         return;
       }
@@ -198,12 +252,12 @@ const Bot = {
     this.pool.forEach((slot, idx)=>{
       if (slot.used) return;
       ownPieces.forEach(([cell,piece])=>{
-        const moves = movesForPiece(G.boardPieces, this.side, cell, slot.value, G.markasCell, slot.value);
+        const moves = movesForPiece(G.boardPieces, this.side, cell, slot.value, G.markasCell, slot.value, G.walls);
         moves.forEach(m=>{
           const simulated = {...G.boardPieces};
           delete simulated[cell];
           simulated[m.dest] = piece;
-          if (pemanahHasLineToEnemyPanglima(simulated, this.enemySide)) return;
+          if (pemanahHasLineToEnemyPanglima(simulated, this.enemySide, G.walls)) return;
           const score = this.evaluateMove(this.side, G.boardPieces, cell, piece, m, null);
           if (!best || score > best.score){
             best = { src:cell, dest:m.dest, poolIdx:idx, value:slot.value, cost:m.cost, score };
@@ -218,6 +272,7 @@ const Bot = {
     const threat = this.findThreatToOwnPanglima();
     const first = this.chooseBestMove(threat);
     if (!first){
+      if (this.tryReviveOwnArcher()) return;
       const freeIdx = this.pool.findIndex(s=>!s.used);
       if (freeIdx>=0){
         this.pool[freeIdx].used = true;
@@ -230,9 +285,9 @@ const Bot = {
       return;
     }
     this.beginOperation(first.poolIdx);
-    // 1 Jatah Gerak hanya untuk 1 bidak
     this.applyMove(first.src, first.dest);
     if (G.gameEnded) return;
+    if (G.boardPieces[first.dest]?.type === 'PG') this.resolveBotForcedShifts();
     this.finalizeOperation();
   },
 
@@ -247,7 +302,7 @@ const Bot = {
       if (slot.used) return;
       if (restrictToIdx!==null && idx!==restrictToIdx) return;
       ownPieces.forEach(([cell,piece])=>{
-        const moves = movesForPiece(G.boardPieces, this.side, cell, slot.value, G.markasCell, slot.value);
+        const moves = movesForPiece(G.boardPieces, this.side, cell, slot.value, G.markasCell, slot.value, G.walls);
         moves.forEach(m=>{
           const score = this.evaluateMove(this.side, G.boardPieces, cell, piece, m, threat);
           candidates.push({ src:cell, dest:m.dest, poolIdx:idx, value:slot.value, cost:m.cost, score,
@@ -277,9 +332,9 @@ const Bot = {
     delete boardAfterFirst[cand.src];
     boardAfterFirst[cand.dest] = movingPiece;
 
-    const selfBlunder = pemanahHasLineToEnemyPanglima(boardAfterFirst, this.enemySide);
-    const sealPL = wouldSealOwnPanglima(boardAfterFirst, this.side);
-    const sealMK = wouldSealOwnMarkas(boardAfterFirst, this.side, G.markasCell[this.side]);
+    const selfBlunder = pemanahHasLineToEnemyPanglima(boardAfterFirst, this.enemySide, G.walls);
+    const sealPL = wouldSealOwnPanglima(boardAfterFirst, this.side, G.walls);
+    const sealMK = wouldSealOwnMarkas(boardAfterFirst, this.side, G.markasCell[this.side], G.walls);
     if (selfBlunder || sealPL || sealMK){
       return { ...cand, finalScore: -Infinity };
     }
@@ -293,7 +348,7 @@ const Bot = {
     const pieces = Object.entries(board).filter(([c,p])=>p.side===side);
     let best = { score: -Infinity, isWin:false };
     pieces.forEach(([cell,piece])=>{
-      const moves = movesForPiece(board, side, cell, this.MAX_SINGLE_MOVE_VALUE, G.markasCell, this.MAX_SINGLE_MOVE_VALUE);
+      const moves = movesForPiece(board, side, cell, this.MAX_SINGLE_MOVE_VALUE, G.markasCell, this.MAX_SINGLE_MOVE_VALUE, G.walls);
       moves.forEach(m=>{
         const score = this.evaluateMove(side, board, cell, piece, m, null);
         const isWin = piece.type==='PL' && m.dest===G.markasCell[side==='p1'?'p2':'p1'];
@@ -315,7 +370,7 @@ const Bot = {
       const simulated = {...board};
       delete simulated[src];
       simulated[move.dest] = piece;
-      if (pemanahHasLineToEnemyPanglima(simulated, enemySide)) score -= 3000;
+      if (pemanahHasLineToEnemyPanglima(simulated, enemySide, G.walls)) score -= 3000;
     }
 
     if (threat){
@@ -323,7 +378,7 @@ const Bot = {
       if (blocksPath) score += 800;
       if (piece.type==='PL'){
         const simulated = {...board}; delete simulated[src]; simulated[move.dest]=piece;
-        if (!pemanahHasLineToEnemyPanglima(simulated, enemySide)) score += 700;
+        if (!pemanahHasLineToEnemyPanglima(simulated, enemySide, G.walls)) score += 700;
       }
     }
 
@@ -332,12 +387,8 @@ const Bot = {
       const dBefore = manhattan(src, pCell);
       const dAfter = manhattan(move.dest, pCell);
       score += (dBefore-dAfter)*10;
-      const dist = straightDistance(move.dest, pCell);
-      if (dist!==null && dist<=3){
-        score += 25;
-        const boardAfter = {...board}; delete boardAfter[src]; boardAfter[move.dest] = piece;
-        if (lineOfSightClear(boardAfter, move.dest, pCell, enemySide)) score += 60;
-      }
+      const boardAfter = {...board}; delete boardAfter[src]; boardAfter[move.dest] = piece;
+      if (lineOfSightClear(boardAfter, move.dest, pCell, enemySide, G.walls)) score += 10000;
     }
 
     if (piece.type==='PL' && ownPlEntry){
@@ -349,11 +400,10 @@ const Bot = {
           const dAfter = manhattan(move.dest, enemyMarkas);
           score += (dBefore-dAfter)*8;
         }
-        score -= this.panglimaDangerScore(board, move.dest, enemySide);
       }
     }
 
-    if ((piece.type==='PG' || piece.type==='PH' || piece.type==='PV') && ownPlEntry){
+    if (piece.type==='PG' && ownPlEntry){
       const dNow = manhattan(move.dest, ownPlEntry[0]);
       score += Math.max(0, 6-dNow);
     }
@@ -366,20 +416,9 @@ const Bot = {
         score += (dBefore - dAfter) * 14;
       });
       const simulated = {...board}; delete simulated[src]; simulated[move.dest]=piece;
-      if (findAdjacentCapturedArchers(simulated, mySide).length) score += 900;
+      if (findPincerCapturedArchers(simulated, mySide, G.walls).length) score += 900;
     }
     return score;
-  },
-
-  panglimaDangerScore(board, cell, enemySide){
-    if (SAFE_CELLS.has(cell)) return 0;
-    const enemyArchers = Object.entries(board).filter(([c,p])=>p.side===enemySide&&p.type==='PM');
-    let danger = 0;
-    enemyArchers.forEach(([ac])=>{
-      const d = straightDistance(ac, cell);
-      if (d!==null && d<=3) danger += 25;
-    });
-    return danger;
   },
 };
 
@@ -403,14 +442,6 @@ function isBetweenOnLine(a, mid, b){
   if (ca===cb){
     if (cm!==ca) return false;
     return (rm>Math.min(ra,rb) && rm<Math.max(ra,rb));
-  }
-  if (Math.abs(ra-rb)===Math.abs(ca-cb)){
-    const stepR = rb>ra?1:-1, stepC = cb>ca?1:-1;
-    let r=ra+stepR, c=ca+stepC;
-    while (r!==rb || c!==cb){
-      if (r===rm && c===cm) return true;
-      r+=stepR; c+=stepC;
-    }
   }
   return false;
 }
