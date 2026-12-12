@@ -9,8 +9,7 @@ const G = {
   isHost:false, mySide:null,
   phase:'lobby',
   boardPieces:{},
-  // 5 aksi penempatan/sisi (5x2 = 10 aksi total):
-  // Markas -> Panglima (PL) -> Pemanah (PM) -> Penjaga (PG) -> Prajurit (PJ)
+  walls:{},
   placedTypesBySide:{p1:[], p2:[]},
   guardOrderBySide:{p1:null, p2:null},
   placementSeq: Array.from({length:10}, (_,i)=> i%2===0 ? 'p1':'p2'),
@@ -35,6 +34,11 @@ const G = {
   remainingSteps:0,
   activePoolIdx:null,
   boardBeforeOperation:null,
+  wallsBeforeOperation:null,
+  wallActionMode:null,
+  selectedWallSrc:null,
+  reviveMode:false,
+  forcedShiftQueue:[],
   roundReadyMe:false, roundReadyPeer:false,
   pendingTopChoice:null, pendingBottomChoice:null,
   gameEnded:false,
@@ -106,7 +110,7 @@ function warnInline(text){
   el.textContent = text;
   el.style.opacity = '1';
   clearTimeout(warnInline._t);
-  warnInline._t = setTimeout(()=>{ el.style.opacity='0'; }, 2400);
+  warnInline._t = setTimeout(()=>{ el.style.opacity='0'; }, 2500);
 }
 
 const METERED_USERNAME   = '1329f5dcef2360add71e2266';
@@ -317,7 +321,7 @@ function renderComboRollUI(){
     `<div class="split-options"><div class="split-opt chosen">Kombinasi Awal (Sama): [ ${vals.join(', ')} ]</div></div>`;
 
   document.getElementById('bottomSelectUI').innerHTML =
-    `<small class="hint">Satu Jatah Gerak hanya untuk satu bidak. Setelah semua kombinasi habis, kombinasi akan diacak ulang otomatis.</small>`;
+    `<small class="hint">Setelah semua kombinasi habis, kombinasi akan diacak ulang otomatis.</small>`;
 
   const btn = document.getElementById('btnLockCard');
   btn.textContent = 'Mulai Bermain';
@@ -358,7 +362,6 @@ function startPlacementPhase(){
 
 function currentPlacementSide(){ return G.placementSeq[G.placementIndex]; }
 
-// 5 aksi/sisi (4 pion + 1 Markas): Markas -> Panglima -> Pemanah -> Penjaga -> Prajurit
 const PLACEMENT_ORDER = ['MARKAS','PL','PM','PG','PJ'];
 function placementStepKind(side){
   return PLACEMENT_ORDER[G.placedTypesBySide[side].length];
@@ -374,7 +377,7 @@ function renderPlacementControls(){
     PL:'menempatkan Panglima',
     PM:'menempatkan Pemanah',
     PG:'menempatkan Penjaga',
-    PJ:'menempatkan Prajurit (1-satunya)',
+    PJ:'menempatkan Prajurit',
   }[kind];
   banner(mine ? `Giliran Anda ${stepLabel}.` : `Menunggu ${sideLabel(side)} ${stepLabel}...`);
   const box = document.getElementById('phaseControls');
@@ -394,11 +397,11 @@ function renderPlacementControls(){
 
   G.armedPlaceType = kind;
   const desc = kind==='PG'
-    ? 'Klik petak kosong di zona Anda untuk menempatkan Penjaga (menjaga horizontal & vertikal sekitar; jalan diagonal).'
+    ? 'Klik petak kosong di zona Anda untuk menempatkan Penjaga (hanya jalan diagonal; menjaga H/V sekitar; jika berhenti di dekat musuh, musuh wajib geser 1 petak).'
     : (kind==='PM'
-      ? 'Klik petak kosong di baris ujung Anda untuk menempatkan Pemanah (bisa gerak dengan poin gerak berapa pun; jika gugur akan hidup lagi di ronde berikutnya).'
+      ? 'Klik petak kosong di baris ujung Anda untuk menempatkan Pemanah (jalan 8 arah 1 petak = 1 poin; membunuh Panglima lawan jika tepat 3 petak lurus H/V tanpa halangan).'
       : (kind==='PJ'
-        ? 'Klik petak kosong di zona Anda untuk menempatkan Prajurit (jika berjarak 1 petak dari Pemanah musuh, Pemanah musuh langsung mati).'
+        ? 'Klik petak kosong di zona Anda untuk menempatkan Prajurit (jalan 8 arah; membunuh Pemanah musuh jika mengapit 2 sisi berlawanan termasuk tepi map; maks 1 Benteng/pemain).'
         : `Klik petak kosong di zona Anda untuk menempatkan ${pieceName(kind)}.`));
   const p = document.createElement('div');
   p.innerHTML = `<small class="hint">${desc}</small>`;
@@ -437,7 +440,7 @@ function onCellClickPlacement(cell){
   }
   if (type==='PG' || type==='PJ'){
     const testBoard = {...G.boardPieces, [cell]: {type, side:G.mySide}};
-    if (wouldSealOwnPanglima(testBoard, G.mySide)){
+    if (wouldSealOwnPanglima(testBoard, G.mySide, G.walls)){
       flashInvalid(cell);
       warnInline('Dilarang oleh aturan Celah Wajib: ini akan menutup total semua garis ke Panglima sendiri.');
       return;
@@ -481,11 +484,20 @@ function snapshotBoard(){
   for (const k in G.boardPieces) copy[k] = {...G.boardPieces[k]};
   return copy;
 }
+function snapshotWalls(){
+  const copy = {};
+  for (const k in G.walls) copy[k] = {...G.walls[k]};
+  return copy;
+}
 function beginOperation(idx){
   G.activePoolIdx = idx;
   G.remainingSteps = G.myPool[idx].value;
   G.selectedCell = null;
+  G.reviveMode = false;
+  G.wallActionMode = null;
+  G.selectedWallSrc = null;
   G.boardBeforeOperation = snapshotBoard();
+  G.wallsBeforeOperation = snapshotWalls();
   renderAll();
 }
 
@@ -496,7 +508,7 @@ function renderPool(){
     const b = document.createElement('button');
     b.className = 'poolBtn' + (slot.used?' used':'') + (G.activePoolIdx===idx?' active':'');
     b.textContent = slot.value;
-    b.disabled = slot.used || G.phase!=='battle' || G.activeSide!==G.mySide || G.remainingSteps>0;
+    b.disabled = slot.used || G.phase!=='battle' || G.activeSide!==G.mySide || G.remainingSteps>0 || G.forcedShiftQueue.length>0;
     b.onclick = ()=> beginOperation(idx);
     panel.appendChild(b);
   });
@@ -507,27 +519,291 @@ function activePoolValue(){
   return G.myPool[G.activePoolIdx]?.value ?? null;
 }
 
+function hasOwnSoldierOnBoard(side){
+  return Object.values(G.boardPieces).some(p=>p && p.side===side && p.type==='PJ');
+}
+
+function hasOwnArcherOnBoard(side){
+  return Object.values(G.boardPieces).some(p=>p && p.side===side && p.type==='PM');
+}
+
+function getReviveSpotsForMyPanglima(){
+  return availableArcherReviveCellsNearPanglima(G.boardPieces, G.mySide, G.markasCell, G.walls);
+}
+
+function toggleReviveMode(){
+  if (G.activeSide !== G.mySide || G.activePoolIdx === null) return;
+  if (hasOwnArcherOnBoard(G.mySide)){
+    warnInline('Pemanah Anda masih hidup di papan.');
+    return;
+  }
+  const spots = getReviveSpotsForMyPanglima();
+  if (!spots.length){
+    warnInline('Tidak ada petak kosong di samping Panglima Anda untuk revive Pemanah.');
+    return;
+  }
+  G.reviveMode = !G.reviveMode;
+  G.wallActionMode = null;
+  G.selectedWallSrc = null;
+  G.selectedCell = null;
+  renderAll();
+}
+
+function completeArcherReviveAt(cell){
+  const spots = getReviveSpotsForMyPanglima();
+  if (!spots.includes(cell)){
+    flashInvalid(cell);
+    warnInline('Revive Pemanah harus di petak kosong tepat di samping Panglima sendiri.');
+    return;
+  }
+  const usedVal = activePoolValue();
+  G.boardPieces[cell] = { type:'PM', side:G.mySide };
+  G.reviveMode = false;
+  G.remainingSteps = 0;
+  G.selectedCell = null;
+  send({ type:'archerRevive', side:G.mySide, cell });
+  log(`[Revive] ${sideLabel(G.mySide)} membangkitkan Pemanah di ${cell} (memakai Jatah Gerak ${usedVal}, giliran lanjut ke lawan).`);
+  finalizeOperationIfDone(G.mySide);
+}
+
+function setWallMode(mode){
+  G.reviveMode = false;
+  G.wallActionMode = (G.wallActionMode === mode) ? null : mode;
+  G.selectedWallSrc = null;
+  G.selectedCell = null;
+  renderAll();
+}
+
+function finishCurrentOperationStep(moverSide, movedPieceType=null){
+  if (movedPieceType === 'PG' && G.remainingSteps === 0){
+    const trappedEnemies = findEnemyPiecesInGuardZone(G.boardPieces, moverSide);
+    if (trappedEnemies.length){
+      const usedVal = G.myPool[G.activePoolIdx]?.value ?? null;
+      G.forcedShiftQueue = trappedEnemies.map(item=>({
+        cell: item.cell,
+        piece: item.piece,
+        moverSide,
+        usedVal,
+      }));
+      const firstTarget = G.forcedShiftQueue[0];
+      log(`[Penjaga] Bidak ${pieceName(firstTarget.piece.type)} ${sideLabel(firstTarget.piece.side)} di ${firstTarget.cell} kena jagaan Penjaga dan wajib geser 1 petak!`);
+      renderAll();
+      return;
+    }
+  }
+  finalizeOperationIfDone(moverSide);
+}
+
 function renderBattleControls(){
   document.getElementById('phaseTitle').textContent = 'Pertempuran';
   const box = document.getElementById('phaseControls');
   box.innerHTML='';
+
+  if (G.forcedShiftQueue.length > 0){
+    const cur = G.forcedShiftQueue[0];
+    const isVictimMine = cur.piece.side === G.mySide;
+    banner(`Wajib Geser 1 Petak: ${pieceName(cur.piece.type)} (${sideLabel(cur.piece.side)}) di ${cur.cell} harus pindah ke petak kosong terdekat (1 langkah).`);
+    box.innerHTML = isVictimMine
+      ? '<small class="hint">Klik salah satu petak tujuan hijau (1 langkah ke arah mana saja) untuk menggeser bidak Anda.</small>'
+      : `<small class="hint">Menunggu ${sideLabel(cur.piece.side)} menggeser bidak di ${cur.cell} 1 petak...</small>`;
+    return;
+  }
+
   const myTurn = G.activeSide === G.mySide;
   if (!myTurn){
     banner(`Menunggu giliran ${G.activeSide==='p1'?'Merah':'Biru'}...`);
     box.innerHTML = '<small class="hint">Bukan giliran Anda.</small>';
-  } else if (G.remainingSteps>0){
+    return;
+  }
+  if (G.remainingSteps>0){
     const val = activePoolValue();
-    banner(`Jatah Gerak ${val} aktif (untuk 1 bidak). Klik bidak Anda lalu klik petak tujuan.`);
-    box.innerHTML = '<small class="hint">Satu Jatah Gerak hanya untuk 1 bidak. Pemanah (PM) bisa gerak sejauh poin gerak apa pun. Prajurit (PJ) jarak 1 mengeliminasi Pemanah musuh.</small>';
+    const modeNote = G.reviveMode
+      ? ' [Mode: Revive Pemanah di Samping Panglima]'
+      : (G.wallActionMode==='placeWall'
+        ? ' [Mode: Taruh Benteng — 1 poin]'
+        : (G.wallActionMode==='moveWallSrc' || G.wallActionMode==='moveWallDest'
+          ? ' [Mode: Pindah Benteng — 1 poin]'
+          : (G.wallActionMode==='removeWall' ? ' [Mode: Hapus Benteng — GRATIS 0 poin]' : '')));
+    banner(`Jatah Gerak ${val} aktif (sisa ${G.remainingSteps} poin)${modeNote}.`);
+
+    const info = document.createElement('small');
+    info.className = 'hint';
+    info.textContent = 'PM & PJ gerak 8 arah (1 poin = 1 petak). PG gerak diagonal saja. Jika poin gerak sudah cukup untuk mengakhiri operasi, Anda juga bisa selesaikan sekarang.';
+    box.appendChild(info);
+
+    if (!hasOwnArcherOnBoard(G.mySide)){
+      const spots = getReviveSpotsForMyPanglima();
+      const bRevive = document.createElement('button');
+      bRevive.type = 'button';
+      bRevive.className = 'secondary' + (G.reviveMode ? ' active' : '');
+      bRevive.style.marginTop = '8px';
+      bRevive.textContent = G.reviveMode
+        ? 'Batal Pilih Petak Revive'
+        : `Revive Pemanah (Pakai Jatah ${val} → Ganti Giliran)`;
+      bRevive.disabled = spots.length === 0;
+      bRevive.onclick = () => toggleReviveMode();
+      box.appendChild(bRevive);
+
+      if (G.reviveMode){
+        const rHint = document.createElement('small');
+        rHint.className = 'hint';
+        rHint.textContent = 'Klik petak hijau di samping Panglima Anda (8 arah). Nilai jatah gerak akan terpakai dan giliran langsung pindah ke lawan.';
+        box.appendChild(rHint);
+      }
+    }
+
+    if (hasOwnSoldierOnBoard(G.mySide)){
+      const myWallCount = countWallsForSide(G.walls, G.mySide);
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.style.marginTop = '8px';
+
+      const bPlace = document.createElement('button');
+      bPlace.type = 'button';
+      bPlace.className = 'secondary' + (G.wallActionMode==='placeWall'?' active':'');
+      bPlace.textContent = `Taruh Benteng (${myWallCount}/1)`;
+      bPlace.disabled = G.remainingSteps < 1 || myWallCount >= 1;
+      bPlace.onclick = () => setWallMode('placeWall');
+
+      const bMove = document.createElement('button');
+      bMove.type = 'button';
+      bMove.className = 'secondary' + ((G.wallActionMode==='moveWallSrc'||G.wallActionMode==='moveWallDest')?' active':'');
+      bMove.textContent = 'Pindah Benteng (1 Poin)';
+      bMove.disabled = G.remainingSteps < 1 || myWallCount < 1;
+      bMove.onclick = () => setWallMode('moveWallSrc');
+
+      const bDel = document.createElement('button');
+      bDel.type = 'button';
+      bDel.className = 'secondary' + (G.wallActionMode==='removeWall'?' active':'');
+      bDel.textContent = 'Hapus Benteng (Gratis)';
+      bDel.disabled = myWallCount < 1;
+      bDel.onclick = () => setWallMode('removeWall');
+
+      row.appendChild(bPlace);
+      row.appendChild(bMove);
+      row.appendChild(bDel);
+      box.appendChild(row);
+    }
+
+    const bDone = document.createElement('button');
+    bDone.type = 'button';
+    bDone.className = 'secondary';
+    bDone.style.marginTop = '8px';
+    bDone.textContent = 'Selesaikan Operasi Sekarang';
+    bDone.onclick = () => {
+      G.remainingSteps = 0;
+      G.selectedCell = null;
+      G.reviveMode = false;
+      G.wallActionMode = null;
+      G.selectedWallSrc = null;
+      finalizeOperationIfDone(G.mySide);
+    };
+    box.appendChild(bDone);
   } else {
     banner('Operasi Anda: pilih satu Jatah Gerak di panel Cadangan Taktis untuk mulai melangkah.');
     box.innerHTML = '<small class="hint">Pilih Jatah Gerak di pojok kanan bawah dulu.</small>';
   }
 }
 
+function onCellClickForcedShift(cell){
+  if (!G.forcedShiftQueue.length) return;
+  const cur = G.forcedShiftQueue[0];
+  if (cur.piece.side !== G.mySide) return;
+  const legal = forcedShiftTargetsForPiece(G.boardPieces, cur.cell, G.markasCell, G.walls);
+  if (!legal.includes(cell)){
+    flashInvalid(cell);
+    warnInline('Pilih petak kosong berjarak 1 langkah ke arah mana saja.');
+    return;
+  }
+  const src = cur.cell;
+  G.boardPieces[cell] = G.boardPieces[src];
+  delete G.boardPieces[src];
+  G.forcedShiftQueue.shift();
+  send({ type:'forcedShift', side:G.mySide, src, dest:cell });
+  log(`[Geser Wajib] ${pieceName(cur.piece.type)} ${sideLabel(cur.piece.side)} bergeser dari ${src} ke ${cell}.`);
+
+  if (G.forcedShiftQueue.length > 0){
+    renderAll();
+    return;
+  }
+  finalizeOperationIfDone(cur.moverSide);
+}
+
+function onCellClickWallAction(cell){
+  if (G.wallActionMode === 'placeWall'){
+    if (countWallsForSide(G.walls, G.mySide) >= 1){
+      flashInvalid(cell);
+      warnInline('Maksimal hanya 1 Benteng per pemain. Pindahkan atau hapus Benteng Anda yang sudah ada.');
+      return;
+    }
+    if (G.remainingSteps < 1){ warnInline('Butuh minimal 1 poin gerak untuk menaruh Benteng.'); return; }
+    if (G.boardPieces[cell] || G.walls[cell]){ flashInvalid(cell); warnInline('Petak harus kosong untuk menaruh Benteng.'); return; }
+    if (G.markasCell[G.mySide] === cell){ flashInvalid(cell); warnInline('Tidak boleh menaruh Benteng di Markas sendiri.'); return; }
+    G.walls[cell] = { side: G.mySide };
+    G.remainingSteps -= 1;
+    G.wallActionMode = null;
+    send({ type:'wallPlace', side:G.mySide, cell });
+    log(`[Benteng] ${sideLabel(G.mySide)} menaruh Benteng di ${cell} (-1 poin gerak).`);
+    if (G.remainingSteps === 0) finalizeOperationIfDone(G.mySide);
+    else renderAll();
+    return;
+  }
+
+  if (G.wallActionMode === 'moveWallSrc'){
+    if (G.remainingSteps < 1){ warnInline('Butuh minimal 1 poin gerak untuk memindahkan Benteng.'); return; }
+    if (!G.walls[cell]){ flashInvalid(cell); warnInline('Klik petak yang memiliki Benteng.'); return; }
+    G.selectedWallSrc = cell;
+    G.wallActionMode = 'moveWallDest';
+    renderAll();
+    return;
+  }
+
+  if (G.wallActionMode === 'moveWallDest'){
+    if (cell === G.selectedWallSrc){ G.wallActionMode = 'moveWallSrc'; G.selectedWallSrc = null; renderAll(); return; }
+    if (G.boardPieces[cell] || G.walls[cell]){ flashInvalid(cell); warnInline('Petak tujuan Benteng harus kosong.'); return; }
+    if (G.markasCell[G.mySide] === cell){ flashInvalid(cell); warnInline('Tidak boleh memindahkan Benteng ke Markas sendiri.'); return; }
+    const wInfo = G.walls[G.selectedWallSrc];
+    delete G.walls[G.selectedWallSrc];
+    G.walls[cell] = wInfo;
+    const from = G.selectedWallSrc;
+    G.selectedWallSrc = null;
+    G.wallActionMode = null;
+    G.remainingSteps -= 1;
+    send({ type:'wallMove', side:G.mySide, src:from, dest:cell });
+    log(`[Benteng] ${sideLabel(G.mySide)} memindahkan Benteng dari ${from} ke ${cell} (-1 poin gerak).`);
+    if (G.remainingSteps === 0) finalizeOperationIfDone(G.mySide);
+    else renderAll();
+    return;
+  }
+
+  if (G.wallActionMode === 'removeWall'){
+    if (!G.walls[cell]){ flashInvalid(cell); warnInline('Klik petak Benteng yang ingin dihilangkan.'); return; }
+    delete G.walls[cell];
+    G.wallActionMode = null;
+    send({ type:'wallRemove', side:G.mySide, cell });
+    log(`[Benteng] ${sideLabel(G.mySide)} menghilangkan Benteng di ${cell} (0 poin gerak / gratis).`);
+    renderAll();
+  }
+}
+
 function onCellClickBattle(cell){
+  if (G.forcedShiftQueue.length > 0){
+    onCellClickForcedShift(cell);
+    return;
+  }
   if (G.activeSide !== G.mySide) return;
   if (G.remainingSteps<=0) return;
+
+  if (G.reviveMode){
+    completeArcherReviveAt(cell);
+    return;
+  }
+
+  if (G.wallActionMode){
+    onCellClickWallAction(cell);
+    return;
+  }
+
   const piece = G.boardPieces[cell];
   if (!G.selectedCell){
     if (!piece || piece.side!==G.mySide) return;
@@ -537,9 +813,9 @@ function onCellClickBattle(cell){
   }
   if (cell === G.selectedCell){ G.selectedCell=null; renderAll(); return; }
 
-  const check = validateMove(G.boardPieces, G.mySide, G.selectedCell, cell, G.markasCell, activePoolValue());
+  const check = validateMove(G.boardPieces, G.mySide, G.selectedCell, cell, G.markasCell, activePoolValue(), G.walls);
   if (!check.ok){ flashInvalid(cell); warnInline(check.reason); return; }
-  if (check.cost > G.remainingSteps){ flashInvalid(cell); warnInline('Jarak ini melebihi nilai Jatah Gerak yang dipilih.'); return; }
+  if (check.cost > G.remainingSteps){ flashInvalid(cell); warnInline('Jarak ini melebihi sisa poin gerak Anda saat ini.'); return; }
 
   const movedType = G.boardPieces[G.selectedCell].type;
   G.boardPieces[cell] = G.boardPieces[G.selectedCell];
@@ -547,8 +823,7 @@ function onCellClickBattle(cell){
   send({type:'move', side:G.mySide, src:G.selectedCell, dest:cell});
   log(`[${sideLabel(G.mySide)}] ${pieceName(movedType)} bergeser ke ${cell}.`);
 
-  // Satu Jatah Gerak hanya untuk satu bidak: langsung habiskan jatah gerak setelah 1 bidak melangkah
-  G.remainingSteps = 0;
+  G.remainingSteps -= check.cost;
   G.selectedCell = null;
 
   if (movedType==='PL' && cell===G.markasCell[otherSide(G.mySide)]){
@@ -556,7 +831,7 @@ function onCellClickBattle(cell){
     return endGame(G.mySide, 'Panglima berhasil menembus Markas lawan!');
   }
 
-  finalizeOperationIfDone(G.mySide);
+  finishCurrentOperationStep(G.mySide, movedType);
 }
 
 function checkAndReshufflePoolIfExhausted(){
@@ -569,33 +844,32 @@ function checkAndReshufflePoolIfExhausted(){
 
 function finalizeOperationIfDone(mySide){
   const enemySide = otherSide(mySide);
-  const selfBlunder = pemanahHasLineToEnemyPanglima(G.boardPieces, enemySide);
-  const sealPL = wouldSealOwnPanglima(G.boardPieces, mySide);
-  const sealMK = wouldSealOwnMarkas(G.boardPieces, mySide, G.markasCell[mySide]);
+  const selfBlunder = pemanahHasLineToEnemyPanglima(G.boardPieces, enemySide, G.walls);
+  const sealPL = wouldSealOwnPanglima(G.boardPieces, mySide, G.walls);
+  const sealMK = wouldSealOwnMarkas(G.boardPieces, mySide, G.markasCell[mySide], G.walls);
   if (selfBlunder || sealPL || sealMK){
     const reason = selfBlunder
-      ? 'Panglima Anda berakhir kena garis bersih Pemanah lawan (blunder).'
+      ? 'Panglima Anda berakhir berada tepat 3 petak lurus dari Pemanah lawan tanpa halangan.'
       : (sealPL
         ? 'Melanggar Celah Wajib: menutup total semua garis ke Panglima sendiri.'
         : 'Melanggar Celah Wajib: menutup total akses ke Markas sendiri.');
     revertOperation(mySide, reason);
     return;
   }
-  const win = pemanahHasLineToEnemyPanglima(G.boardPieces, mySide);
+  const win = pemanahHasLineToEnemyPanglima(G.boardPieces, mySide, G.walls);
   if (win){
     G.myPool[G.activePoolIdx].used = true;
     G.activePoolIdx = null;
     checkAndReshufflePoolIfExhausted();
     renderBoard();
     send({type:'operationWin', side:mySide});
-    endGame(mySide, 'Pemanah berhasil sejajar bersih ke Panglima lawan — Eliminasi!');
+    endGame(mySide, 'Pemanah berada tepat 3 petak lurus (2 petak kosong di antara) dari Panglima lawan!');
     return;
   }
-  // Cek eliminasi Pemanah musuh yang berjarak 1 petak dari Prajurit kita
-  const capturedArchers = findAdjacentCapturedArchers(G.boardPieces, mySide);
+  const capturedArchers = findPincerCapturedArchers(G.boardPieces, mySide, G.walls);
   if (capturedArchers.length){
     capturedArchers.forEach(ac=>{
-      log(`[${sideLabel(mySide)}] Pemanah lawan di ${ac} tereliminasi (berjarak 1 petak dari Prajurit)!`);
+      log(`[${sideLabel(mySide)}] Pemanah lawan di ${ac} tereliminasi (dikerubuti dari 2 sisi berlawanan)!`);
       delete G.boardPieces[ac];
     });
     send({type:'guardsEliminated', side:mySide, cells:capturedArchers});
@@ -603,16 +877,24 @@ function finalizeOperationIfDone(mySide){
   const usedVal = G.myPool[G.activePoolIdx].value;
   G.myPool[G.activePoolIdx].used = true;
   G.activePoolIdx = null;
+  G.reviveMode = false;
+  G.wallActionMode = null;
+  G.selectedWallSrc = null;
   checkAndReshufflePoolIfExhausted();
   finishMyTurn(usedVal);
 }
 
 function revertOperation(mySide, reasonText){
   G.boardPieces = G.boardBeforeOperation;
+  G.walls = G.wallsBeforeOperation || {};
+  G.forcedShiftQueue = [];
+  G.reviveMode = false;
+  G.wallActionMode = null;
+  G.selectedWallSrc = null;
   G.illegalPoints[mySide] = (G.illegalPoints[mySide]||0) + 1;
   const pts = G.illegalPoints[mySide];
   log(`[Ilegal] ${sideLabel(mySide)}: ${reasonText} Jatah gerak diulang. Poin Ilegal: ${pts}/2.`);
-  send({type:'illegalRevert', side:mySide, board:G.boardBeforeOperation, illegalPoints:pts, reason:reasonText});
+  send({type:'illegalRevert', side:mySide, board:G.boardBeforeOperation, walls:G.wallsBeforeOperation, illegalPoints:pts, reason:reasonText});
   if (pts>=2){
     renderBoard();
     endGame(otherSide(mySide), `${sideLabel(mySide)} kena Poin Ilegal ke-2 — kalah otomatis.`);
@@ -660,7 +942,6 @@ function advanceTurn(sideThatActed, usedValue){
   }
 }
 
-// Respawn Pemanah yang sempat mati saat ronde baru dimulai
 function respawnFallenArchersForNewRound(){
   ['p1','p2'].forEach(side=>{
     const hasArcher = Object.values(G.boardPieces).some(p=>p.side===side && p.type==='PM');
@@ -672,7 +953,7 @@ function respawnFallenArchersForNewRound(){
       const cell = cellId(backRow, c);
       if (!candidates.includes(cell)) candidates.push(cell);
     }
-    const spawnCell = candidates.find(cell=> !G.boardPieces[cell] && cell!==G.markasCell[side]);
+    const spawnCell = candidates.find(cell=> !G.boardPieces[cell] && !G.walls[cell] && cell!==G.markasCell[side]);
     if (spawnCell){
       G.boardPieces[spawnCell] = { type:'PM', side };
       log(`[Ronde ${G.round}] Pemanah ${sideLabel(side)} kembali hadir di ${spawnCell}!`);
@@ -749,21 +1030,56 @@ function handleMessage(msg){
       break;
     }
 
+    case 'archerRevive':
+      G.boardPieces[msg.cell] = { type:'PM', side:msg.side };
+      log(`[Revive] ${sideLabel(msg.side)} membangkitkan Pemanah di ${msg.cell}.`);
+      renderBoard();
+      break;
+
+    case 'wallPlace':
+      G.walls[msg.cell] = { side: msg.side };
+      log(`[Benteng] ${sideLabel(msg.side)} menaruh Benteng di ${msg.cell}.`);
+      renderBoard();
+      break;
+
+    case 'wallMove':
+      G.walls[msg.dest] = G.walls[msg.src] || { side: msg.side };
+      delete G.walls[msg.src];
+      log(`[Benteng] ${sideLabel(msg.side)} memindahkan Benteng dari ${msg.src} ke ${msg.dest}.`);
+      renderBoard();
+      break;
+
+    case 'wallRemove':
+      delete G.walls[msg.cell];
+      log(`[Benteng] ${sideLabel(msg.side)} menghilangkan Benteng di ${msg.cell}.`);
+      renderBoard();
+      break;
+
+    case 'forcedShift': {
+      G.boardPieces[msg.dest] = G.boardPieces[msg.src];
+      const shiftedPiece = G.boardPieces[msg.dest];
+      delete G.boardPieces[msg.src];
+      log(`[Geser Wajib] ${pieceName(shiftedPiece.type)} ${sideLabel(shiftedPiece.side)} bergeser dari ${msg.src} ke ${msg.dest}.`);
+      renderBoard();
+      break;
+    }
+
     case 'operationWin':
       renderBoard();
-      endGame(msg.side, 'Pemanah berhasil sejajar bersih ke Panglima lawan — Eliminasi!');
+      endGame(msg.side, 'Pemanah berada tepat 3 petak lurus (2 petak kosong di antara) dari Panglima lawan!');
       break;
 
     case 'guardsEliminated':
       msg.cells.forEach(cell=>{
         delete G.boardPieces[cell];
-        log(`[${sideLabel(msg.side)}] Pemanah lawan di ${cell} tereliminasi (berjarak 1 petak dari Prajurit)!`);
+        log(`[${sideLabel(msg.side)}] Pemanah lawan di ${cell} tereliminasi (dikerubuti dari 2 sisi berlawanan)!`);
       });
       renderBoard();
       break;
 
     case 'illegalRevert':
       G.boardPieces = msg.board;
+      if (msg.walls) G.walls = msg.walls;
       G.illegalPoints[msg.side] = msg.illegalPoints;
       log(`[Ilegal] ${sideLabel(msg.side)}: ${msg.reason} Poin Ilegal: ${msg.illegalPoints}/2.`);
       renderBoard();
@@ -831,6 +1147,7 @@ function checkBothRoundReady(){
     G.activeSide = 'p1';
     G.phase = 'battle';
     G.remainingSteps = 0; G.activePoolIdx = null; G.selectedCell = null;
+    G.reviveMode = false; G.wallActionMode = null; G.selectedWallSrc = null; G.forcedShiftQueue = [];
     renderAll();
     maybeTriggerBotBattleTurn();
   }
@@ -852,8 +1169,19 @@ function endGame(winnerSide, reasonText){
 }
 
 function computeLegalTargets(){
-  if (!G.selectedCell || G.remainingSteps<=0 || G.phase!=='battle') return [];
-  return movesForPiece(G.boardPieces, G.mySide, G.selectedCell, G.remainingSteps, G.markasCell, activePoolValue()).map(m=>m.dest);
+  if (G.phase!=='battle') return [];
+  if (G.forcedShiftQueue.length > 0){
+    const cur = G.forcedShiftQueue[0];
+    if (cur.piece.side === G.mySide){
+      return forcedShiftTargetsForPiece(G.boardPieces, cur.cell, G.markasCell, G.walls);
+    }
+    return [];
+  }
+  if (G.reviveMode){
+    return getReviveSpotsForMyPanglima();
+  }
+  if (!G.selectedCell || G.remainingSteps<=0 || G.wallActionMode) return [];
+  return movesForPiece(G.boardPieces, G.mySide, G.selectedCell, G.remainingSteps, G.markasCell, activePoolValue(), G.walls).map(m=>m.dest);
 }
 
 function renderBoard(){
@@ -874,8 +1202,17 @@ function renderBoard(){
       const coord = document.createElement('span'); coord.className='coord'; coord.textContent=id;
       div.appendChild(coord);
 
+      const wall = G.walls[id];
       const piece = G.boardPieces[id];
-      if (piece){
+      if (wall){
+        const wSpan = document.createElement('span');
+        wSpan.className = 'piece piece-'+(wall.side||'p1')+' shape-PG';
+        wSpan.style.borderStyle = 'solid';
+        const ico = document.createElement('span'); ico.className='ico'; ico.innerHTML = pieceIcon('BN');
+        const lbl = document.createElement('span'); lbl.className='lbl'; lbl.textContent = 'BN';
+        wSpan.appendChild(ico); wSpan.appendChild(lbl);
+        div.appendChild(wSpan);
+      } else if (piece){
         const span = document.createElement('span');
         span.className = `piece piece-${piece.side} shape-${piece.type}`;
         const ico = document.createElement('span'); ico.className='ico'; ico.innerHTML = pieceIcon(piece.type);
@@ -883,11 +1220,13 @@ function renderBoard(){
         span.appendChild(ico); span.appendChild(lbl);
         div.appendChild(span);
       }
-      if (G.selectedCell===id) div.classList.add('selected');
+
+      if (G.selectedCell===id || G.selectedWallSrc===id) div.classList.add('selected');
       if (legalTargets.has(id)) div.classList.add('legal-target');
 
+      const isForcedMine = G.forcedShiftQueue.length > 0 && G.forcedShiftQueue[0].piece.side === G.mySide;
       const clickable = (G.phase==='setupPlacement' && currentPlacementSide()===G.mySide) ||
-                         (G.phase==='battle' && G.activeSide===G.mySide);
+                         (G.phase==='battle' && (isForcedMine || G.activeSide===G.mySide));
       if (clickable){
         div.classList.add('clickable');
         div.onclick = () => {
