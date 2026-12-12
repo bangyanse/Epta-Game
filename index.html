@@ -14,13 +14,13 @@
     --ink-muted: #5f6772;
     --line: #d9d3c7;
     --red: #c0392b;
-    --red-soft: #fdecea;
+    --red-soft: rgba(192, 57, 43, 0.14);
     --blue: #1f6feb;
-    --blue-soft: #e8f1fe;
+    --blue-soft: rgba(31, 111, 235, 0.14);
     --green: #1e7e46;
-    --green-soft: #e6f4ec;
+    --green-soft: rgba(30, 126, 70, 0.16);
     --gold: #a87916;
-    --gold-soft: #fbf3dc;
+    --gold-soft: rgba(168, 121, 22, 0.16);
     --shadow: 0 2px 10px rgba(30, 36, 43, 0.06);
     --radius: 10px;
   }
@@ -44,9 +44,9 @@
     cursor: pointer;
     font-size: 0.9rem;
     font-weight: 550;
-    transition: opacity 0.15s ease, transform 0.05s ease;
+    transition: opacity 0.15s ease, transform 0.12s ease;
   }
-  button:hover:not(:disabled) { opacity: 0.88; }
+  button:hover:not(:disabled) { opacity: 0.9; transform: translateY(-1px); }
   button:active:not(:disabled) { transform: translateY(1px); }
   button:disabled { opacity: 0.38; cursor: not-allowed; }
   button.secondary {
@@ -108,7 +108,7 @@
     z-index: 100;
     padding: 18px;
     overflow-y: auto;
-    transition: left 0.22s ease;
+    transition: left 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .help-drawer.open { left: 0; }
   .drawer-head {
@@ -208,13 +208,14 @@
     box-shadow: var(--shadow);
   }
   #banner {
-    background: var(--gold-soft);
+    background: rgba(251, 243, 220, 0.9);
     border: 1px solid #e5cf94;
     color: #5c4106;
     padding: 9px 12px;
     border-radius: 8px;
     font-weight: 600;
     font-size: 0.9rem;
+    transition: background-color 0.2s ease;
   }
   #inlineWarn {
     min-height: 20px;
@@ -227,8 +228,8 @@
 
   #board {
     display: grid;
-    grid-template-columns: repeat(7, 68px);
-    grid-template-rows: repeat(7, 68px);
+    grid-template-columns: repeat(7, 70px);
+    grid-template-rows: repeat(7, 70px);
     gap: 3px;
     background: #cfc8ba;
     padding: 6px;
@@ -238,7 +239,7 @@
   }
   .cell {
     background: var(--surface);
-    border-radius: 6px;
+    border-radius: 8px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -247,28 +248,28 @@
     user-select: none;
     font-size: 0.75rem;
     border: 2px solid transparent;
-    transition: transform 0.08s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
   }
   .cell .coord {
     position: absolute;
     top: 3px;
     left: 5px;
-    font-size: 0.62rem;
+    font-size: 0.6rem;
     color: #8a929c;
     font-weight: 600;
   }
   .cell.zone-p1 { background: #fdf6f5; }
   .cell.zone-p2 { background: #f5f9fe; }
   .cell.zone-neutral { background: #f7f6f2; }
-  .cell.tunnel-p1 { box-shadow: inset 0 0 0 1px rgba(192, 57, 43, 0.22); }
-  .cell.tunnel-p2 { box-shadow: inset 0 0 0 1px rgba(31, 111, 235, 0.22); }
-  .cell.safe-cell { background: var(--gold-soft); }
+  .cell.tunnel-p1 { box-shadow: inset 0 0 0 1px rgba(192, 57, 43, 0.2); }
+  .cell.tunnel-p2 { box-shadow: inset 0 0 0 1px rgba(31, 111, 235, 0.2); }
+  .cell.safe-cell { background: rgba(251, 243, 220, 0.72); }
   .cell.safe-cell::after {
     content: "AMAN";
     position: absolute;
     bottom: 2px;
     right: 4px;
-    font-size: 0.52rem;
+    font-size: 0.5rem;
     font-weight: 700;
     color: var(--gold);
     letter-spacing: 0.03em;
@@ -280,7 +281,7 @@
     position: absolute;
     bottom: 2px;
     left: 4px;
-    font-size: 0.5rem;
+    font-size: 0.48rem;
     font-weight: 700;
     letter-spacing: 0.02em;
   }
@@ -288,49 +289,83 @@
   .cell.markas-p2::before { color: var(--blue); }
 
   .cell.clickable { cursor: pointer; }
-  .cell.clickable:hover { border-color: #9aa3ae; }
+  .cell.clickable:hover { border-color: #9aa3ae; transform: translateY(-1px); }
+
+  @keyframes selectedFloat {
+    0%, 100% { transform: translateY(-2px); }
+    50% { transform: translateY(-5px); }
+  }
   .cell.selected {
     border-color: var(--gold) !important;
-    background: var(--gold-soft) !important;
-    box-shadow: 0 0 0 2px rgba(168, 121, 22, 0.25);
+    background: rgba(251, 243, 220, 0.92) !important;
+    box-shadow: 0 4px 12px rgba(168, 121, 22, 0.28);
+    animation: selectedFloat 1.4s ease-in-out infinite;
+  }
+
+  @keyframes legalPulse {
+    0%, 100% { box-shadow: inset 0 0 0 1.5px var(--green), 0 0 0 0 rgba(30, 126, 70, 0.22); }
+    50% { box-shadow: inset 0 0 0 2px var(--green), 0 0 0 4px rgba(30, 126, 70, 0); }
   }
   .cell.legal-target {
     border-color: var(--green) !important;
-    background: var(--green-soft) !important;
-    box-shadow: inset 0 0 0 1px var(--green);
+    background: rgba(230, 244, 236, 0.85) !important;
+    animation: legalPulse 1.5s ease-in-out infinite;
   }
-  .cell.legal-target:hover { transform: scale(1.03); }
+  .cell.legal-target:hover { transform: scale(1.04); }
 
   @keyframes flashRed {
-    0%, 100% { background: inherit; box-shadow: none; }
-    25%, 75% { background: var(--red-soft); box-shadow: inset 0 0 0 2px var(--red); }
+    0%, 100% { background: inherit; box-shadow: none; transform: translateX(0); }
+    20% { background: rgba(253, 236, 234, 0.9); box-shadow: inset 0 0 0 2px var(--red); transform: translateX(-3px); }
+    50% { background: rgba(253, 236, 234, 0.9); box-shadow: inset 0 0 0 2px var(--red); transform: translateX(3px); }
+    80% { background: rgba(253, 236, 234, 0.9); box-shadow: inset 0 0 0 2px var(--red); transform: translateX(-2px); }
   }
-  .cell.invalid-flash { animation: flashRed 0.55s ease; }
+  .cell.invalid-flash { animation: flashRed 0.45s ease; }
 
-  .piece {
+  /* Token bidak organik (bukan kotak kartu kaku) */
+  @keyframes piecePopIn {
+    0% { transform: scale(0.45) translateY(6px); opacity: 0.2; }
+    65% { transform: scale(1.12) translateY(-2px); opacity: 1; }
+    100% { transform: scale(1) translateY(0); opacity: 1; }
+  }
+  .token {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 1px;
-    padding: 3px 6px;
-    border-radius: 7px;
+    gap: 0px;
+    width: 48px;
+    height: 48px;
+    border-radius: 50% 50% 42% 42% / 55% 55% 35% 35%;
     font-weight: 700;
     line-height: 1;
     z-index: 2;
+    position: relative;
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease;
   }
-  .piece .ico { display: flex; align-items: center; justify-content: center; height: 20px; }
-  .piece .lbl { font-size: 0.64rem; letter-spacing: 0.03em; opacity: 0.9; }
-  .piece-p1 {
-    background: var(--red-soft);
+  .token.pop-in { animation: piecePopIn 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+  .token.kind-BN {
+    border-radius: 10px 10px 4px 4px;
+    width: 46px;
+    height: 44px;
+  }
+  .token.kind-PL {
+    width: 52px;
+    height: 52px;
+  }
+  .token .ico { display: flex; align-items: center; justify-content: center; height: 22px; }
+  .token .lbl { font-size: 0.6rem; letter-spacing: 0.04em; font-weight: 800; margin-top: 1px; }
+
+  .token-p1 {
+    background: radial-gradient(circle at 35% 28%, #ffffff 0%, #fde8e6 65%, #f7c9c4 100%);
     color: var(--red);
-    border: 1.5px solid rgba(192, 57, 43, 0.45);
+    box-shadow: 0 4px 10px rgba(192, 57, 43, 0.26), inset 0 0 0 2px rgba(192, 57, 43, 0.65);
   }
-  .piece-p2 {
-    background: var(--blue-soft);
+  .token-p2 {
+    background: radial-gradient(circle at 35% 28%, #ffffff 0%, #e7f0fe 65%, #c5dbfb 100%);
     color: var(--blue);
-    border: 1.5px solid rgba(31, 111, 235, 0.45);
+    box-shadow: 0 4px 10px rgba(31, 111, 235, 0.26), inset 0 0 0 2px rgba(31, 111, 235, 0.65);
   }
+  .cell.clickable:hover .token { filter: brightness(1.04); transform: translateY(-1px); }
 
   .side-panel {
     flex: 1;
@@ -375,14 +410,16 @@
   #logPanel {
     height: 165px;
     overflow-y: auto;
-    font-size: 0.79rem;
+    font-size: 0.86rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
     background: var(--surface-2);
     border: 1px solid var(--line);
     border-radius: 7px;
     padding: 8px 10px;
-    color: var(--ink-muted);
+    color: var(--ink);
   }
-  #logPanel div { padding: 2px 0; border-bottom: 1px dashed #e6e2d8; }
+  #logPanel div { padding: 3px 0; border-bottom: 1px dashed #e6e2d8; }
   #logPanel div:last-child { border-bottom: none; }
 
   #overlay {
@@ -427,16 +464,17 @@
     <div class="legend-row"><span class="legend-swatch" style="background:#fdf6f5;border-color:#e5b8b3;"></span> Zona Merah (Baris A–C)</div>
     <div class="legend-row"><span class="legend-swatch" style="background:#f5f9fe;border-color:#b8d0f5;"></span> Zona Biru (Baris E–G)</div>
     <div class="legend-row"><span class="legend-swatch" style="background:#f7f6f2;"></span> Zona Netral (Baris D)</div>
-    <div class="legend-row"><span class="legend-swatch" style="background:var(--gold-soft);border-color:#e5cf94;"></span> Petak Aman (B4, D2, D4, D6, F4)</div>
+    <div class="legend-row"><span class="legend-swatch" style="background:rgba(251,243,220,0.8);border-color:#e5cf94;"></span> Petak Aman (B4, D2, D4, D6, F4)</div>
     <div class="legend-row"><span class="legend-swatch" style="border:2px dashed var(--red);"></span> Markas Merah &nbsp;/&nbsp; <span class="legend-swatch" style="border:2px dashed var(--blue);"></span> Markas Biru</div>
   </div>
 
   <div class="drawer-section">
     <h3>Aturan Singkat</h3>
     <small class="hint" style="margin-top:0;">
-      • <b>Kombinasi 6 &amp; 6</b>: diacak sama di awal untuk kedua pemain; otomatis di-reset &amp; diacak ulang bila semua angka habis.<br>
+      • Papan otomatis dirotasi agar zona Anda selalu di bawah.<br>
+      • <b>Kombinasi 6 &amp; 6</b>: diacak sama untuk kedua pemain; otomatis di-reset bila habis.<br>
       • <b>Panglima (PL)</b>: gerak lurus; menang jika menembus <b>Markas</b> lawan.<br>
-      • <b>Pemanah (PM)</b>: gerak 8 arah (1 poin = 1 petak); menang jika tepat 3 petak (2 petak kosong di antara) dari Panglima musuh secara lurus H/V tanpa halangan. Bisa di-revive di petak kosong di samping Panglima sendiri.<br>
+      • <b>Pemanah (PM)</b>: gerak 8 arah (1 poin = 1 petak); menang jika tepat 3 petak (2 petak kosong di antara) dari Panglima lawan secara lurus H/V tanpa halangan. Bisa di-revive di petak kosong di samping Panglima sendiri.<br>
       • <b>Prajurit (PJ) &amp; Benteng (BN)</b>: gerak 8 arah (1 poin = 1 petak); membunuh Pemanah musuh jika mengapit 2 sisi berlawanan (termasuk tepi map). Maksimal <b>1 Benteng/pemain</b> (1 poin taruh/pindah, gratis hapus).<br>
       • <b>Penjaga (PG)</b>: gerak diagonal saja; menjaga H/V sekitar; jika berhenti dan ada bidak musuh di petak jagaannya, bidak musuh wajib geser 1 petak.<br>
       • <b>2 Poin Ilegal</b> = kalah otomatis.
