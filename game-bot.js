@@ -30,6 +30,7 @@ const Bot = {
     }
   },
 
+  // 5 aksi/sisi: Markas -> Panglima -> Pemanah -> Penjaga -> Prajurit
   takePlacementTurn(){
     if (G.phase!=='setupPlacement' || currentPlacementSide()!==this.side) return;
     const kind = placementStepKind(this.side);
@@ -105,7 +106,7 @@ const Bot = {
     this.activePoolIdx = idx;
     this.boardBeforeOperation = (()=>{ const c={}; for(const k in G.boardPieces) c[k]={...G.boardPieces[k]}; return c; })();
   },
-  applyMove(src, dest, cost){
+  applyMove(src, dest){
     handleMessage({type:'move', side:this.side, src, dest});
   },
   finalizeOperation(){
@@ -129,10 +130,10 @@ const Bot = {
       endGame(mySide, 'Pemanah berhasil sejajar bersih ke Panglima lawan — Eliminasi!');
       return;
     }
-    const capturedArchers = findPincerCapturedArchers(G.boardPieces, mySide);
+    const capturedArchers = findAdjacentCapturedArchers(G.boardPieces, mySide);
     if (capturedArchers.length){
       capturedArchers.forEach(ac=>{
-        log(`[${sideLabel(mySide)}] Pemanah lawan di ${ac} tereliminasi (dikepung Prajurit)!`);
+        log(`[${sideLabel(mySide)}] Pemanah lawan di ${ac} tereliminasi (berjarak 1 petak dari Prajurit)!`);
         delete G.boardPieces[ac];
       });
       renderBoard();
@@ -167,16 +168,9 @@ const Bot = {
       advanceTurn(this.side, poolVal);
       return;
     }
-    this.applyMove(first.src, first.dest, first.cost);
+    // 1 Jatah Gerak = 1 bidak (tidak ada gerakan kedua)
+    this.applyMove(first.src, first.dest);
     if (G.gameEnded) return;
-    let leftover = first.value - first.cost;
-    if (leftover > 0){
-      const second = first.secondMove || this.findMoveForBudget(leftover, this.findThreatToOwnPanglima(), first.dest, G.boardPieces, poolVal);
-      if (second){
-        this.applyMove(second.src, second.dest, second.cost);
-        if (G.gameEnded) return;
-      }
-    }
     this.finalizeOperation();
   },
 
@@ -189,16 +183,8 @@ const Bot = {
       const rescue = this.findBestNeutralizingMove();
       if (rescue){
         this.beginOperation(rescue.poolIdx);
-        this.applyMove(rescue.src, rescue.dest, rescue.cost);
+        this.applyMove(rescue.src, rescue.dest);
         if (G.gameEnded) return;
-        let leftover = rescue.value - rescue.cost;
-        if (leftover > 0){
-          const second = this.findMoveForBudget(leftover, this.findThreatToOwnPanglima(), rescue.dest, G.boardPieces, rescue.value);
-          if (second){
-            this.applyMove(second.src, second.dest, second.cost);
-            if (G.gameEnded) return;
-          }
-        }
         this.finalizeOperation();
         return;
       }
@@ -244,37 +230,15 @@ const Bot = {
       return;
     }
     this.beginOperation(first.poolIdx);
-    this.applyMove(first.src, first.dest, first.cost);
+    // 1 Jatah Gerak hanya untuk 1 bidak
+    this.applyMove(first.src, first.dest);
     if (G.gameEnded) return;
-
-    let leftover = first.value - first.cost;
-    if (leftover > 0){
-      const second = first.secondMove || this.findMoveForBudget(leftover, this.findThreatToOwnPanglima(), first.dest, G.boardPieces, first.value);
-      if (second){
-        this.applyMove(second.src, second.dest, second.cost);
-        if (G.gameEnded) return;
-      }
-    }
     this.finalizeOperation();
   },
 
   MAX_SINGLE_MOVE_VALUE: 4,
   LOOKAHEAD_BEAM_WIDTH: 10,
   LOOKAHEAD_WEIGHT: 0.6,
-
-  findMoveForBudget(maxSteps, threat, excludeSrc, board, poolValue=null){
-    board = board || G.boardPieces;
-    const ownPieces = Object.entries(board).filter(([c,p])=>p.side===this.side && c!==excludeSrc);
-    let best = null;
-    ownPieces.forEach(([cell,piece])=>{
-      const moves = movesForPiece(board, this.side, cell, maxSteps, G.markasCell, poolValue);
-      moves.forEach(m=>{
-        const score = this.evaluateMove(this.side, board, cell, piece, m, threat);
-        if (!best || score > best.score) best = { src:cell, dest:m.dest, cost:m.cost, score };
-      });
-    });
-    return best;
-  },
 
   chooseBestMove(threat, restrictToIdx=null){
     const ownPieces = Object.entries(G.boardPieces).filter(([c,p])=>p.side===this.side);
@@ -313,38 +277,23 @@ const Bot = {
     delete boardAfterFirst[cand.src];
     boardAfterFirst[cand.dest] = movingPiece;
 
-    let comboScore = cand.score;
-    let secondMove = null;
-    const leftover = cand.value - cand.cost;
-    if (leftover > 0){
-      const threatAfterFirst = pemanahHasLineToEnemyPanglima(boardAfterFirst, this.enemySide);
-      const second = this.findMoveForBudget(leftover, threatAfterFirst, cand.dest, boardAfterFirst, cand.value);
-      if (second){
-        secondMove = second;
-        comboScore += second.score;
-        const movingPiece2 = boardAfterFirst[second.src];
-        delete boardAfterFirst[second.src];
-        boardAfterFirst[second.dest] = movingPiece2;
-      }
-    }
-
     const selfBlunder = pemanahHasLineToEnemyPanglima(boardAfterFirst, this.enemySide);
     const sealPL = wouldSealOwnPanglima(boardAfterFirst, this.side);
     const sealMK = wouldSealOwnMarkas(boardAfterFirst, this.side, G.markasCell[this.side]);
     if (selfBlunder || sealPL || sealMK){
-      return { ...cand, secondMove, finalScore: -Infinity };
+      return { ...cand, finalScore: -Infinity };
     }
 
     const reply = this.estimateBestReply(boardAfterFirst, this.enemySide);
-    const finalScore = reply.isWin ? -Infinity : comboScore - this.LOOKAHEAD_WEIGHT*Math.max(0, reply.score);
-    return { ...cand, secondMove, finalScore };
+    const finalScore = reply.isWin ? -Infinity : cand.score - this.LOOKAHEAD_WEIGHT*Math.max(0, reply.score);
+    return { ...cand, finalScore };
   },
 
   estimateBestReply(board, side){
     const pieces = Object.entries(board).filter(([c,p])=>p.side===side);
     let best = { score: -Infinity, isWin:false };
     pieces.forEach(([cell,piece])=>{
-      const moves = movesForPiece(board, side, cell, this.MAX_SINGLE_MOVE_VALUE, G.markasCell, 1);
+      const moves = movesForPiece(board, side, cell, this.MAX_SINGLE_MOVE_VALUE, G.markasCell, this.MAX_SINGLE_MOVE_VALUE);
       moves.forEach(m=>{
         const score = this.evaluateMove(side, board, cell, piece, m, null);
         const isWin = piece.type==='PL' && m.dest===G.markasCell[side==='p1'?'p2':'p1'];
@@ -412,16 +361,12 @@ const Bot = {
     if (piece.type==='PJ'){
       Object.entries(board).forEach(([ac,ap])=>{
         if (ap.side!==enemySide || ap.type!=='PM') return;
-        const ar=rOf(ac), acC=cOf(ac);
-        const pairs = [ [[ar-1,acC],[ar+1,acC]], [[ar,acC-1],[ar,acC+1]] ];
-        pairs.forEach(([[r1,c1],[r2,c2]])=>{
-          const in1=inBoard(r1,c1), in2=inBoard(r2,c2);
-          if (in1 && move.dest===cellId(r1,c1)) score += (in2 ? 40 : 70);
-          if (in2 && move.dest===cellId(r2,c2)) score += (in1 ? 40 : 70);
-        });
+        const dBefore = manhattan(src, ac);
+        const dAfter = manhattan(move.dest, ac);
+        score += (dBefore - dAfter) * 14;
       });
       const simulated = {...board}; delete simulated[src]; simulated[move.dest]=piece;
-      if (findPincerCapturedArchers(simulated, mySide).length) score += 500;
+      if (findAdjacentCapturedArchers(simulated, mySide).length) score += 900;
     }
     return score;
   },
