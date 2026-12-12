@@ -1,12 +1,13 @@
 'use strict';
 /* =========================================================================
-   EPTA — KODE RAJA — core game logic (REVISI v6)
-   - Pemanah (PM): HANYA boleh bergerak jika opsi Jatah Gerak bernilai 1
-     (tidak bisa pakai 2 atau angka lain). Gerak lurus 1-2 petak, biaya 1.
-   - Kartu Domino selalu 6 & 6; kombinasi diacak bersama di awal (kedua
-     pemain sama), lalu di-reset & diacak ulang begitu semua opsi habis.
-   - Penjaga (PG): 1 per sisi; menjaga petak horizontal & vertikal sekitar
-     (jarak 1), hanya bisa jalan diagonal 1 petak.
+   EPTA — KODE RAJA — core game logic (REVISI v7)
+   1. Petak Aman (SAFE_CELLS): B2, B6, F2, F6 dihapus -> sisa B4, D2, D4, D6, F4.
+   2. Satu Jatah Gerak hanya untuk SATU bidak (1 langkah/geseran per operasi).
+   3. Pemanah (PM): bebas digerakkan dengan poin gerak berapa pun, gerak lurus
+      horizontal/vertikal sejauh nilai Jatah Gerak yang dipakai.
+   4. Total 4 bidak per sisi (PL, PM, PG, PJ — Prajurit cuma 1).
+      Jika Prajurit berjarak 1 petak (orthogonal) ke Pemanah musuh, Pemanah
+      musuh langsung mati, dan akan respawn kembali di awal ronde selanjutnya.
    ========================================================================= */
 
 const ROWS = ['A','B','C','D','E','F','G'];
@@ -23,7 +24,8 @@ const DB_BAWAH = {
   6: [[4,1,1],[3,2,1],[2,2,2]],
 };
 
-const PIECE_TYPES = ['PL','PM','PG','PJ','PJ'];
+// 4 bidak per sisi: 1 Panglima, 1 Pemanah, 1 Penjaga, 1 Prajurit
+const PIECE_TYPES = ['PL','PM','PG','PJ'];
 
 function cellId(r,c){ return `${ROWS[r]}${c}`; }
 function rOf(cell){ return ROWS.indexOf(cell[0]); }
@@ -54,7 +56,6 @@ function mulberry32(seedStr){
   };
 }
 
-// Acak kombinasi dari set 6 & 6 (gabungan DB_ATAS[6] + DB_BAWAH[6]) secara sinkron
 function generateSharedComboValues(seedStr, cycleIdx=0){
   const rng = mulberry32(`${seedStr}::6-6-cycle::${cycleIdx}`);
   const topList = DB_ATAS[6];
@@ -100,6 +101,11 @@ function moveCost(src,dest){
   return -1;
 }
 
+// Biaya gerak per jenis bidak:
+// - PG: hanya 1-langkah diagonal (cost 1)
+// - PM: bebas gerak lurus horizontal/vertikal sejauh poin gerak apa pun
+// - PJ: lurus sesuai jarak atau 1-langkah diagonal (cost 1)
+// - PL: lurus sesuai jarak
 function moveCostForPiece(pieceType, src, dest){
   const dr = rOf(dest)-rOf(src), dc = cOf(dest)-cOf(src);
   if (dr===0 && dc===0) return -1;
@@ -110,12 +116,8 @@ function moveCostForPiece(pieceType, src, dest){
   }
 
   const straight = moveCost(src,dest);
-  if (pieceType==='PM'){
-    if (straight>=1 && straight<=2) return 1;
-    return -1;
-  }
-
   if (straight>=1) return straight;
+
   if (pieceType==='PJ'){
     if (Math.abs(dr)===1 && Math.abs(dc)===1) return 1;
   }
@@ -139,7 +141,8 @@ function checkAuraBlockade(board, targetCell, side){
   return false;
 }
 
-const SAFE_CELLS = new Set(['B2','B4','B6','D2','D4','D6','F2','F4','F6']);
+// Petak Aman: B2, B6, F2, F6 sudah dihapus
+const SAFE_CELLS = new Set(['B4','D2','D4','D6','F4']);
 
 function straightDistance(a,b){
   const dr = rOf(b)-rOf(a), dc = cOf(b)-cOf(a);
@@ -193,7 +196,9 @@ function wouldSealOwnMarkas(board, side, markasCell){
   return DIRS4.every(([dr,dc])=>raySealedByOwn(board, markasCell, dr, dc, side));
 }
 
-function findPincerCapturedArchers(board, attackerSide){
+// Eliminasi Pemanah: jika ada Prajurit (PJ) pihak `attackerSide` berjarak 1 petak
+// (orthogonal: atas/bawah/kiri/kanan) ke Pemanah musuh, Pemanah musuh langsung mati.
+function findAdjacentCapturedArchers(board, attackerSide){
   const defenderSide = attackerSide==='p1' ? 'p2' : 'p1';
   const eliminated = [];
   const isMyPJ = (pp)=> pp && pp.side===attackerSide && pp.type==='PJ';
@@ -201,33 +206,19 @@ function findPincerCapturedArchers(board, attackerSide){
     const p = board[cell];
     if (p.side!==defenderSide || p.type!=='PM') continue;
     const r = rOf(cell), c = cOf(cell);
-    const pairs = [ [[r-1,c],[r+1,c]], [[r,c-1],[r,c+1]] ];
-    const captured = pairs.some(([[r1,c1],[r2,c2]])=>{
-      const in1 = inBoard(r1,c1), in2 = inBoard(r2,c2);
-      if (in1 && in2) return isMyPJ(board[cellId(r1,c1)]) && isMyPJ(board[cellId(r2,c2)]);
-      if (in1 && !in2) return isMyPJ(board[cellId(r1,c1)]);
-      if (!in1 && in2) return isMyPJ(board[cellId(r2,c2)]);
-      return false;
-    });
+    const neighbors = [[r-1,c],[r+1,c],[r,c-1],[r,c+1]];
+    const captured = neighbors.some(([nr,nc])=> inBoard(nr,nc) && isMyPJ(board[cellId(nr,nc)]));
     if (captured) eliminated.push(cell);
   }
   return eliminated;
 }
+// Alias kompatibilitas
+const findPincerCapturedArchers = findAdjacentCapturedArchers;
 
-// Pemanah (PM) HANYA boleh digerakkan bila opsi Jatah Gerak (`poolValue`) === 1.
+// Pemanah sekarang bisa bergerak dengan poin gerak berapa pun
 function validateMove(board, side, srcCell, destCell, markasCell=null, poolValue=null){
   const piece = board[srcCell];
   if (!piece || piece.side!==side) return {ok:false, reason:'Bukan bidak Anda.'};
-
-  if (piece.type==='PM'){
-    if (Number(poolValue)!==1){
-      return {ok:false, reason:'Pemanah hanya bisa memakai Jatah Gerak "1" (tidak bisa pakai "2").'};
-    }
-    const straight = moveCost(srcCell, destCell);
-    if (straight<1 || straight>2){
-      return {ok:false, reason:'Pemanah hanya bisa gerak lurus 1–2 petak.'};
-    }
-  }
 
   const cost = moveCostForPiece(piece.type, srcCell, destCell);
   if (cost<=0) return {ok:false, reason:'Gerakan tidak valid untuk bidak ini.'};
@@ -247,7 +238,7 @@ function validateMove(board, side, srcCell, destCell, markasCell=null, poolValue
 
   if (destPiece){
     if (destPiece.side===side) return {ok:false, reason:'Petak tujuan sudah ditempati bidak sendiri.'};
-    return {ok:false, reason:'Gak ada bidak yang boleh menempati petak lawan (satu-satunya cara eliminasi adalah lewat Pemanah atau pengepungan Prajurit).'};
+    return {ok:false, reason:'Gak ada bidak yang boleh menempati petak lawan (eliminasi lewat tembakan Pemanah atau Prajurit berjarak 1 petak dari Pemanah).'};
   }
 
   for (const pc of pathCells){
@@ -262,9 +253,6 @@ function validateMove(board, side, srcCell, destCell, markasCell=null, poolValue
 function movesForPiece(board, side, srcCell, maxSteps, markasCell=null, poolValue=null){
   const piece = board[srcCell];
   if (!piece) return [];
-  if (piece.type==='PM' && Number(poolValue)!==1){
-    return [];
-  }
 
   const out = [];
   const r0 = rOf(srcCell), c0 = cOf(srcCell);
@@ -274,35 +262,19 @@ function movesForPiece(board, side, srcCell, maxSteps, markasCell=null, poolValu
     for (let c=1;c<=COLS;c++){
       if (c===c0) continue;
       const dest = cellId(r0,c);
-      const straight = moveCost(srcCell, dest);
-      if (piece.type==='PM'){
-        if (straight>=1 && straight<=2 && maxSteps>=1){
-          const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue);
-          if (chk.ok) out.push({dest, cost:1});
-        }
-      } else {
-        const cost = moveCostForPiece(piece.type, srcCell, dest);
-        if (cost>=1 && cost<=maxSteps){
-          const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue);
-          if (chk.ok) out.push({dest, cost});
-        }
+      const cost = moveCostForPiece(piece.type, srcCell, dest);
+      if (cost>=1 && cost<=maxSteps){
+        const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue);
+        if (chk.ok) out.push({dest, cost});
       }
     }
     for (let r=0;r<N;r++){
       if (r===r0) continue;
       const dest = cellId(r,c0);
-      const straight = moveCost(srcCell, dest);
-      if (piece.type==='PM'){
-        if (straight>=1 && straight<=2 && maxSteps>=1){
-          const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue);
-          if (chk.ok) out.push({dest, cost:1});
-        }
-      } else {
-        const cost = moveCostForPiece(piece.type, srcCell, dest);
-        if (cost>=1 && cost<=maxSteps){
-          const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue);
-          if (chk.ok) out.push({dest, cost});
-        }
+      const cost = moveCostForPiece(piece.type, srcCell, dest);
+      if (cost>=1 && cost<=maxSteps){
+        const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue);
+        if (chk.ok) out.push({dest, cost});
       }
     }
   }
