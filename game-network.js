@@ -3,6 +3,12 @@
    EPTA — KODE RAJA — PvP networking (PeerJS, P2P, no server) + UI wiring
    ========================================================================= */
 
+const FIXED_SETUP = {
+  p1: { archer: 'A3', markas: 'A4', panglima: 'A5' },
+  p2: { panglima: 'G3', markas: 'G4', archer: 'G5' },
+};
+const EXTRA_PLACEMENT_ORDER = ['PG', 'PJ', 'BN'];
+
 const G = {
   peer:null, conn:null,
   mode:'pvp',
@@ -10,9 +16,8 @@ const G = {
   phase:'lobby',
   boardPieces:{},
   walls:{},
-  placedTypesBySide:{p1:[], p2:[]},
-  guardOrderBySide:{p1:null, p2:null},
-  placementSeq: Array.from({length:10}, (_,i)=> i%2===0 ? 'p1':'p2'),
+  placedExtraBySide:{p1:[], p2:[]},
+  placementSeq: Array.from({length:6}, (_,i)=> i%2===0 ? 'p1':'p2'),
   placementIndex:0,
   armedPlaceType:null,
   markasCell:{p1:null, p2:null},
@@ -21,13 +26,9 @@ const G = {
   turnsLeft:{p1:7, p2:7},
   activeSide:'p1',
   illegalPoints:{p1:0, p2:0},
-  sharedAtasVal:6, sharedBawahVal:6,
   comboSeed:null,
   comboCycle:0,
-  myPickedValue:6,
-  myReadyValue:false, peerReadyValue:false,
-  myTopSplit:null, myBottomSplit:null,
-  myReadySplit:false, peerReadySplit:false,
+  myReadyStart:false, peerReadyStart:false,
   myPool:[],
   publicTrace:{p1:[], p2:[]},
   selectedCell:null,
@@ -43,12 +44,8 @@ const G = {
   trailCells:[],
   lastMoveEdge:null,
   soundMuted:false,
-  wallActionMode:null,
-  selectedWallSrc:null,
-  reviveMode:false,
+  roundWallMoverSide:null,
   forcedShiftQueue:[],
-  roundReadyMe:false, roundReadyPeer:false,
-  pendingTopChoice:null, pendingBottomChoice:null,
   gameEnded:false,
 };
 function otherSide(s){ return s==='p1' ? 'p2' : 'p1'; }
@@ -86,25 +83,11 @@ const SFX = (() => {
   return {
     play(kind){
       switch(kind){
-        case 'select':
-          tone(520, 0.055, 'triangle', 0.05);
-          break;
-        case 'move':
-          tone(290, 0.09, 'sine', 0.08, 0, 420);
-          break;
-        case 'revive':
-          tone(440, 0.11, 'triangle', 0.07, 0);
-          tone(660, 0.14, 'triangle', 0.07, 0.08);
-          break;
-        case 'wall':
-          tone(190, 0.11, 'square', 0.045, 0, 125);
-          break;
-        case 'shift':
-          tone(360, 0.08, 'sawtooth', 0.045, 0, 250);
-          break;
-        case 'invalid':
-          tone(175, 0.13, 'sawtooth', 0.055, 0, 130);
-          break;
+        case 'select': tone(520, 0.055, 'triangle', 0.05); break;
+        case 'move': tone(290, 0.09, 'sine', 0.08, 0, 420); break;
+        case 'wall': tone(190, 0.11, 'square', 0.045, 0, 125); break;
+        case 'shift': tone(360, 0.08, 'sawtooth', 0.045, 0, 250); break;
+        case 'invalid': tone(175, 0.13, 'sawtooth', 0.055, 0, 130); break;
         case 'win':
           tone(523.25, 0.14, 'triangle', 0.08, 0);
           tone(659.25, 0.14, 'triangle', 0.08, 0.1);
@@ -115,9 +98,7 @@ const SFX = (() => {
   };
 })();
 
-function playSfx(kind){
-  SFX.play(kind);
-}
+function playSfx(kind){ SFX.play(kind); }
 
 function recordMoveTrail(src, dest){
   const path = (typeof getPathCells === 'function') ? getPathCells(src, dest) : [dest];
@@ -127,7 +108,7 @@ function recordMoveTrail(src, dest){
 
 function ensureComboSeed(){
   if (!G.comboSeed){
-    G.comboSeed = `epta-6-6-${Date.now()}-${Math.floor(Math.random()*1e6)}`;
+    G.comboSeed = `epta-18-${Date.now()}-${Math.floor(Math.random()*1e6)}`;
   }
   return G.comboSeed;
 }
@@ -135,7 +116,7 @@ function ensureComboSeed(){
 function applySharedCombo(cycleIdx=0){
   G.comboCycle = cycleIdx;
   const seed = ensureComboSeed();
-  const vals = generateSharedComboValues(seed, cycleIdx);
+  const vals = generateCombo18Values(seed, cycleIdx);
   G.myPool = vals.map(v=>({value:v, used:false}));
   if (G.mode === 'bot' && typeof Bot !== 'undefined'){
     Bot.comboCycle = cycleIdx;
@@ -146,12 +127,14 @@ function applySharedCombo(cycleIdx=0){
 
 function renderPublicTrace(){
   const el = document.getElementById('tracePanel');
+  if (!el) return;
   el.innerHTML =
     `<div><b style="color:var(--red);">[Merah]</b> ${G.publicTrace.p1.join(', ')}</div>` +
     `<div><b style="color:var(--blue);">[Biru]</b> ${G.publicTrace.p2.join(', ')}</div>`;
 }
 function log(text){
   const el = document.getElementById('logPanel');
+  if (!el) return;
   const d = document.createElement('div');
   d.textContent = text;
   el.appendChild(d);
@@ -162,9 +145,9 @@ function logShortMove(pieceType, stepCount, destCell){
 }
 function banner(text){ document.getElementById('banner').textContent = text; }
 function statusBar(){
-  const label = sideLabel(G.mySide);
+  const label = sideLabel(G.mySide) || '-';
   document.getElementById('statusBar').textContent =
-    `Kamu: ${label} · Ronde ${G.round} · Domino 6|6 (Kombinasi #${G.comboCycle+1}) · `+
+    `Kamu: ${label} · Ronde ${G.round} · Kombinasi 18 (${TURNS_PER_ROUND} gerak · Siklus #${G.comboCycle+1}) · `+
     `Poin Ilegal — Merah:${G.illegalPoints.p1}/2 Biru:${G.illegalPoints.p2}/2`;
 }
 function send(msg){
@@ -194,6 +177,20 @@ function warnInline(text){
   warnInline._t = setTimeout(()=>{ el.style.opacity='0'; }, 2500);
 }
 
+function goHome(){
+  try { if (G.conn) G.conn.close(); } catch(e){}
+  try { if (G.peer) G.peer.destroy(); } catch(e){}
+  location.reload();
+}
+
+function surrenderMatch(){
+  if (!G.mySide || G.gameEnded || G.phase === 'lobby') return;
+  const loser = G.mySide;
+  const winner = otherSide(loser);
+  send({ type: 'surrender', side: loser });
+  endGame(winner, `${sideLabel(loser)} menyerah.`);
+}
+
 const METERED_USERNAME   = '1329f5dcef2360add71e2266';
 const METERED_CREDENTIAL = 'XIUmIhfq0t/7TIhf';
 
@@ -216,8 +213,7 @@ const FALLBACK_ICE_SERVERS = [
 ];
 
 async function buildIceConfig(){
-  const iceServers = [...DEDICATED_ICE_SERVERS, ...FALLBACK_ICE_SERVERS];
-  return { debug: 2, config: { iceServers } };
+  return { debug: 2, config: { iceServers: [...DEDICATED_ICE_SERVERS, ...FALLBACK_ICE_SERVERS] } };
 }
 
 function connectTimeoutGuard(label, ms=20000){
@@ -231,11 +227,7 @@ function connectTimeoutGuard(label, ms=20000){
         warnBox.id = 'connWarnBox';
         el.insertBefore(warnBox, el.firstChild);
       }
-      warnBox.innerHTML = `⚠️ ${label} tidak kunjung berhasil dalam ${ms/1000} detik.<br>
-        Lihat baris "Diagnostik teknis" di bawah ini:<br>
-        • Kalau <b>jenis kandidat</b> cuma "host" saja (tidak ada srflx/relay) → jaringan salah satu pihak memblokir WebRTC total.<br>
-        • Kalau ada "srflx"/"relay" tapi status ICE tetap "checking" atau "failed" → NAT kedua pihak sama-sama ketat, butuh server TURN yang lebih andal.<br>
-        Coba: refresh dan ulangi, atau pindah salah satu ke jaringan lain.`;
+      warnBox.innerHTML = `⚠️ ${label} tidak kunjung berhasil dalam ${ms/1000} detik.<br>Coba refresh dan ulangi, atau ganti jaringan salah satu pihak.`;
     }
   }, ms);
 }
@@ -307,7 +299,7 @@ document.getElementById('btnHost').onclick = async () => {
     G.conn = c;
     wireConn();
     document.getElementById('connStatus').style.display='block';
-    document.getElementById('connStatus').textContent = 'Teman terhubung! Mengacak kombinasi 6 & 6...';
+    document.getElementById('connStatus').textContent = 'Teman terhubung! Menyiapkan Kombinasi 18...';
     attachIceDiagnostics(c);
     c.on('open', () => {
       c.send({ type: 'syncSeed', seed: G.comboSeed });
@@ -317,12 +309,12 @@ document.getElementById('btnHost').onclick = async () => {
   G.peer.on('error', e => {
     if (e.type === 'unavailable-id'){
       errBox.style.display = 'block';
-      errBox.textContent = `Kode room "${customCode}" sudah dipakai orang lain. Coba kode lain, atau kosongkan untuk kode acak.`;
+      errBox.textContent = `Kode room "${customCode}" sudah dipakai orang lain.`;
       return;
     }
     const el = document.getElementById('connStatus');
     el.style.display='block';
-    el.textContent = 'Gagal membuat room: '+e.type+'. Coba refresh halaman dan ulangi.';
+    el.textContent = 'Gagal membuat room: '+e.type;
   });
 };
 
@@ -350,7 +342,7 @@ document.getElementById('btnJoin').onclick = async () => {
     clearTimeout(guard);
     const el = document.getElementById('connStatus');
     el.style.display='block';
-    el.textContent = 'Gagal terhubung: '+e.type+'. Cek lagi kode room-nya, atau minta temanmu buat room baru.';
+    el.textContent = 'Gagal terhubung: '+e.type;
   });
 };
 
@@ -370,7 +362,7 @@ document.getElementById('btnPlayBotBlue').onclick = () => startBotGame('p2');
 function wireConn(guard){
   G.conn.on('open', () => {
     if (guard) clearTimeout(guard);
-    document.getElementById('connStatus').textContent = 'Terhubung! Menyiapkan kombinasi 6 & 6...';
+    document.getElementById('connStatus').textContent = 'Terhubung! Menyiapkan Kombinasi 18...';
     if (G.isHost) G.conn.send({ type: 'syncSeed', seed: G.comboSeed });
     startCardSelectPhase();
   });
@@ -379,14 +371,24 @@ function wireConn(guard){
   G.conn.on('error', e => {
     const el = document.getElementById('connStatus');
     el.style.display='block';
-    el.textContent = 'Kesalahan koneksi: '+(e.type||e.message||e)+'. Coba refresh dan ulangi.';
+    el.textContent = 'Kesalahan koneksi: '+(e.type||e.message||e);
   });
+}
+
+function initFixedInitialPieces(){
+  G.boardPieces = {};
+  G.walls = {};
+  G.markasCell = { p1: FIXED_SETUP.p1.markas, p2: FIXED_SETUP.p2.markas };
+  G.initialArcherCell = { p1: FIXED_SETUP.p1.archer, p2: FIXED_SETUP.p2.archer };
+
+  G.boardPieces[FIXED_SETUP.p1.archer] = { type: 'PM', side: 'p1' };
+  G.boardPieces[FIXED_SETUP.p1.panglima] = { type: 'PL', side: 'p1' };
+  G.boardPieces[FIXED_SETUP.p2.panglima] = { type: 'PL', side: 'p2' };
+  G.boardPieces[FIXED_SETUP.p2.archer] = { type: 'PM', side: 'p2' };
 }
 
 function startCardSelectPhase(){
   if (G.phase !== 'lobby') return;
-  G.sharedAtasVal = 6;
-  G.sharedBawahVal = 6;
   G.phase = 'comboRoll';
   document.getElementById('lobby').style.display = 'none';
   document.getElementById('cardSelectArea').style.display = 'block';
@@ -397,45 +399,42 @@ function renderComboRollUI(){
   const vals = applySharedCombo(0);
   const topDiv = document.getElementById('topSelectUI');
   topDiv.innerHTML =
-    `<b>Kartu Domino: 6 &amp; 6</b><br>` +
-    `<small class="hint">Kedua pemain memakai nilai <b>6</b> dan <b>6</b> dengan kombinasi acak yang <b>sama</b>.</small>` +
-    `<div class="split-options"><div class="split-opt chosen">Kombinasi Awal (Sama): [ ${vals.join(', ')} ]</div></div>`;
+    `<b>Kombinasi 18 (Total 18 Poin / 7 Jatah Gerak)</b><br>` +
+    `<small class="hint">Kedua pemain mendapat set angka kombinasi yang <b>sama</b> dengan total 18 poin dalam 7 jatah gerak.</small>` +
+    `<div class="split-options"><div class="split-opt chosen">Kombinasi 18: [ ${vals.join(', ')} ] (Total: ${vals.reduce((a,b)=>a+b,0)})</div></div>`;
 
   document.getElementById('bottomSelectUI').innerHTML =
-    `<small class="hint">Setelah semua kombinasi habis, kombinasi akan diacak ulang otomatis.</small>`;
+    `<small class="hint">Posisi awal tetap: Merah (A3 PM, A4 Markas, A5 PL) · Biru (G3 PL, G4 Markas, G5 PM).</small>`;
 
   const btn = document.getElementById('btnLockCard');
   btn.textContent = 'Mulai Bermain';
   btn.disabled = false;
   btn.onclick = () => {
     playSfx('select');
-    G.myReadyValue = true;
-    G.myReadySplit = true;
+    G.myReadyStart = true;
     btn.disabled = true;
     document.getElementById('cardReadyStatus').textContent = 'Siap! Menunggu lawan memulai...';
     send({ type: 'readyStart', side: G.mySide, seed: G.comboSeed });
     if (G.mode === 'bot'){
-      G.peerReadyValue = true;
-      G.peerReadySplit = true;
+      G.peerReadyStart = true;
     }
     checkBothReadyStart();
   };
 }
 
 function checkBothReadyStart(){
-  if (G.myReadyValue && G.peerReadyValue && G.myReadySplit && G.peerReadySplit){
+  if (G.myReadyStart && G.peerReadyStart){
     document.getElementById('cardSelectArea').style.display = 'none';
     startPlacementPhase();
   }
 }
 
-function checkBothValueReady(){ checkBothReadyStart(); }
-function checkBothSplitReady(){ checkBothReadyStart(); }
-
-// ---------------------------------------------------------------- PLACEMENT PHASE
 function startPlacementPhase(){
   G.phase = 'setupPlacement';
   if (!G.myPool.length) applySharedCombo(0);
+  initFixedInitialPieces();
+  G.placedExtraBySide = { p1:[], p2:[] };
+  G.placementIndex = 0;
   document.getElementById('gameArea').style.display = 'flex';
   renderBoard();
   renderPlacementControls();
@@ -444,9 +443,8 @@ function startPlacementPhase(){
 
 function currentPlacementSide(){ return G.placementSeq[G.placementIndex]; }
 
-const PLACEMENT_ORDER = ['MARKAS','PL','PM','PG','PJ'];
 function placementStepKind(side){
-  return PLACEMENT_ORDER[G.placedTypesBySide[side].length];
+  return EXTRA_PLACEMENT_ORDER[G.placedExtraBySide[side].length];
 }
 
 function renderPlacementControls(){
@@ -454,37 +452,23 @@ function renderPlacementControls(){
   const side = currentPlacementSide();
   const mine = side === G.mySide;
   const kind = placementStepKind(side);
-  const stepLabel = {
-    MARKAS:'menandai petak Markas',
-    PL:'menempatkan Panglima',
-    PM:'menempatkan Pemanah',
-    PG:'menempatkan Penjaga',
-    PJ:'menempatkan Prajurit',
-  }[kind];
-  banner(mine ? `Giliran Anda ${stepLabel}.` : `Menunggu ${sideLabel(side)} ${stepLabel}...`);
+  banner(mine
+    ? `Giliran Anda menempatkan ${pieceName(kind)} (${kind}) di zona sendiri.`
+    : `Menunggu ${sideLabel(side)} menempatkan ${pieceName(kind)} (${kind})...`);
   const box = document.getElementById('phaseControls');
   box.innerHTML='';
-  document.getElementById('phaseTitle').textContent = 'Persiapan Awal — Penempatan 4 Bidak & Markas';
+  document.getElementById('phaseTitle').textContent = 'Penempatan Awal (PG → PJ → BN)';
   if (G.mode==='bot' && side===Bot.side && G.phase==='setupPlacement'){
     setTimeout(()=>safeBotCall(()=>Bot.takePlacementTurn()), 450);
   }
   if (!mine) return;
 
-  if (kind==='MARKAS'){
-    const p = document.createElement('div');
-    p.innerHTML = '<small class="hint">Klik petak KOSONG di baris ujung Anda sendiri untuk jadi Markas.</small>';
-    box.appendChild(p);
-    return;
-  }
-
   G.armedPlaceType = kind;
   const desc = kind==='PG'
     ? 'Klik petak kosong di zona Anda untuk menempatkan Penjaga (gerak diagonal; menjaga H/V sekitar; berhenti di dekat musuh memaksa musuh geser 1 petak).'
-    : (kind==='PM'
-      ? 'Klik petak kosong di baris ujung Anda untuk menempatkan Pemanah (gerak 8 arah 1 petak = 1 poin; tembak lurus H/V tepat 3 petak membunuh Panglima lawan).'
-      : (kind==='PJ'
-        ? 'Klik petak kosong di zona Anda untuk menempatkan Prajurit (gerak 8 arah; apit Pemanah lawan 2 sisi termasuk tepi map; maks 1 Benteng/pemain).'
-        : `Klik petak kosong di zona Anda untuk menempatkan ${pieceName(kind)}.`));
+    : (kind==='PJ'
+      ? 'Klik petak kosong di zona Anda untuk menempatkan Prajurit (gerak lurus H/V 1 petak; apit Pemanah lawan 2 sisi termasuk tepi map).'
+      : 'Klik petak kosong di zona Anda untuk menempatkan Benteng (tidak bisa dipindah/dihapus saat gerak poin; dipindah di awal ronde baru).');
   const p = document.createElement('div');
   p.innerHTML = `<small class="hint">${desc}</small>`;
   box.appendChild(p);
@@ -496,51 +480,55 @@ function onCellClickPlacement(cell){
   const kind = placementStepKind(side);
   const totalSteps = G.placementSeq.length;
 
-  if (kind==='MARKAS'){
-    const r = rOf(cell);
-    if (r !== backRowOf(G.mySide)){ flashInvalid(cell); warnInline('Markas wajib di baris ujung sendiri.'); playSfx('invalid'); return; }
-    if (G.boardPieces[cell]){ flashInvalid(cell); warnInline('Petak sudah terisi bidak.'); playSfx('invalid'); return; }
-    G.markasCell[G.mySide] = cell;
-    G.placedTypesBySide[G.mySide].push('MARKAS');
-    G.placementIndex++;
-    playSfx('select');
-    send({type:'markMarkas', side:G.mySide, cell});
-    log(`🏰0${cell}`);
-    renderBoard();
-    if (G.placementIndex >= totalSteps) startBattlePhase(); else renderPlacementControls();
+  const r = rOf(cell);
+  const zone = zoneOfRow(r);
+  if (zone !== G.mySide){
+    flashInvalid(cell);
+    warnInline('Hanya boleh menempatkan di zona pertahanan sendiri.');
+    playSfx('invalid');
+    return;
+  }
+  if (G.boardPieces[cell] || G.walls[cell]){
+    flashInvalid(cell);
+    warnInline('Petak sudah terisi.');
+    playSfx('invalid');
+    return;
+  }
+  if (cell === G.markasCell[G.mySide]){
+    flashInvalid(cell);
+    warnInline('Petak itu adalah Markas Anda.');
+    playSfx('invalid');
     return;
   }
 
-  const type = kind;
-  const r = rOf(cell);
-  const zone = zoneOfRow(r);
-  const isBackRow = r===backRowOf(G.mySide);
-  if (zone !== G.mySide){ flashInvalid(cell); warnInline('Hanya boleh menempatkan di zona pertahanan sendiri.'); playSfx('invalid'); return; }
-  if (G.boardPieces[cell]){ flashInvalid(cell); warnInline('Petak sudah terisi.'); playSfx('invalid'); return; }
-  if (cell === G.markasCell[G.mySide]){ flashInvalid(cell); warnInline('Petak itu sudah menjadi Markas Anda.'); playSfx('invalid'); return; }
-  if ((type==='PL' || type==='PM') && !isBackRow){
-    flashInvalid(cell); warnInline(`${pieceName(type)} wajib di baris paling ujung.`); playSfx('invalid'); return;
-  }
-  if (type==='PG' || type==='PJ'){
-    const testBoard = {...G.boardPieces, [cell]: {type, side:G.mySide}};
-    if (wouldSealOwnPanglima(testBoard, G.mySide, G.walls)){
-      flashInvalid(cell);
-      warnInline('Dilarang: menutup total semua garis ke Panglima sendiri.');
-      playSfx('invalid');
-      return;
+  if (kind === 'BN'){
+    G.walls[cell] = { side: G.mySide };
+    G.lastAnimatedCell = cell;
+    G.trailCells = [cell];
+    G.lastMoveEdge = { from: null, to: cell, path: [cell] };
+    playSfx('wall');
+  } else {
+    if (kind === 'PG'){
+      const testBoard = {...G.boardPieces, [cell]: {type: kind, side: G.mySide}};
+      if (wouldSealOwnPanglima(testBoard, G.mySide, G.walls)){
+        flashInvalid(cell);
+        warnInline('Dilarang: menutup total semua garis ke Panglima sendiri.');
+        playSfx('invalid');
+        return;
+      }
     }
+    G.boardPieces[cell] = { type: kind, side: G.mySide };
+    G.lastAnimatedCell = cell;
+    playSfx('move');
   }
 
-  G.boardPieces[cell] = { type, side: G.mySide };
-  G.lastAnimatedCell = cell;
-  if (type==='PM') G.initialArcherCell[G.mySide] = cell;
-  G.placedTypesBySide[G.mySide].push(type);
+  G.placedExtraBySide[G.mySide].push(kind);
   G.armedPlaceType = null;
   G.placementIndex++;
-  playSfx('move');
-  send({type:'place', side:G.mySide, pieceType:type, cell});
-  logShortMove(type, 0, cell);
+  send({ type:'place', side:G.mySide, pieceType:kind, cell });
+  logShortMove(kind, 0, cell);
   renderBoard();
+
   if (G.placementIndex >= totalSteps){
     startBattlePhase();
   } else {
@@ -550,8 +538,8 @@ function onCellClickPlacement(cell){
 
 // ---------------------------------------------------------------- BATTLE PHASE
 function startBattlePhase(){
-  G.phase='battle';
-  G.activeSide='p1';
+  G.phase = 'battle';
+  G.activeSide = 'p1';
   renderAll();
   maybeTriggerBotBattleTurn();
 }
@@ -579,9 +567,7 @@ function beginOperation(idx){
   G.remainingSteps = G.myPool[idx].value;
   G.selectedCell = null;
   G.lockedPieceCell = null;
-  G.reviveMode = false;
-  G.wallActionMode = null;
-  G.selectedWallSrc = null;
+  G.forcedShiftQueue = [];
   G.opMoveCount = 0;
   G.opLastPieceType = null;
   G.opLastDestCell = null;
@@ -607,77 +593,6 @@ function renderPool(){
 function activePoolValue(){
   if (G.activePoolIdx===null || G.activePoolIdx===undefined) return null;
   return G.myPool[G.activePoolIdx]?.value ?? null;
-}
-
-function hasOwnSoldierOnBoard(side){
-  return Object.values(G.boardPieces).some(p=>p && p.side===side && p.type==='PJ');
-}
-
-function hasOwnArcherOnBoard(side){
-  return Object.values(G.boardPieces).some(p=>p && p.side===side && p.type==='PM');
-}
-
-function getReviveSpotsForMyPanglima(){
-  return availableArcherReviveCellsNearPanglima(G.boardPieces, G.mySide, G.markasCell, G.walls);
-}
-
-function toggleReviveMode(){
-  if (G.activeSide !== G.mySide || G.activePoolIdx === null) return;
-  if (G.lockedPieceCell){
-    warnInline('Tidak bisa revive setelah bidak mulai melangkah di operasi ini.');
-    playSfx('invalid');
-    return;
-  }
-  if (hasOwnArcherOnBoard(G.mySide)){
-    warnInline('Pemanah Anda masih hidup di papan.');
-    playSfx('invalid');
-    return;
-  }
-  const spots = getReviveSpotsForMyPanglima();
-  if (!spots.length){
-    warnInline('Tidak ada petak kosong di samping Panglima Anda untuk revive Pemanah.');
-    playSfx('invalid');
-    return;
-  }
-  G.reviveMode = !G.reviveMode;
-  G.wallActionMode = null;
-  G.selectedWallSrc = null;
-  G.selectedCell = null;
-  playSfx('select');
-  renderAll();
-}
-
-function completeArcherReviveAt(cell){
-  const spots = getReviveSpotsForMyPanglima();
-  if (!spots.includes(cell)){
-    flashInvalid(cell);
-    warnInline('Revive Pemanah harus di petak kosong tepat di samping Panglima sendiri.');
-    playSfx('invalid');
-    return;
-  }
-  const usedVal = activePoolValue();
-  G.boardPieces[cell] = { type:'PM', side:G.mySide };
-  G.lastAnimatedCell = cell;
-  G.trailCells = [cell];
-  G.lastMoveEdge = { from: null, to: cell, path: [cell] };
-  G.reviveMode = false;
-  G.remainingSteps = 0;
-  G.selectedCell = null;
-  G.lockedPieceCell = null;
-  playSfx('revive');
-  send({ type:'archerRevive', side:G.mySide, cell });
-  logShortMove('PM', usedVal, cell);
-  finalizeOperationIfDone(G.mySide);
-}
-
-function setWallMode(mode){
-  G.reviveMode = false;
-  G.wallActionMode = (G.wallActionMode === mode) ? null : mode;
-  G.selectedWallSrc = null;
-  if (G.wallActionMode) G.selectedCell = null;
-  else if (G.lockedPieceCell) G.selectedCell = G.lockedPieceCell;
-  playSfx('select');
-  renderAll();
 }
 
 function finishCurrentOperationStep(moverSide, movedPieceType=null){
@@ -715,68 +630,13 @@ function renderBattleControls(){
 
   const myTurn = G.activeSide === G.mySide;
   if (!myTurn){
-    banner(`Menunggu giliran ${G.activeSide==='p1'?'Merah':'Biru'}...`);
+    banner(`Menunggu giliran ${sideLabel(G.activeSide)}...`);
     box.innerHTML = '<small class="hint">Bukan giliran Anda.</small>';
     return;
   }
   if (G.remainingSteps>0){
     const val = activePoolValue();
-    const modeNote = G.reviveMode
-      ? ' [Revive PM]'
-      : (G.wallActionMode==='placeWall'
-        ? ' [Taruh BN -1]'
-        : (G.wallActionMode==='moveWallSrc' || G.wallActionMode==='moveWallDest'
-          ? ' [Pindah BN -1]'
-          : (G.wallActionMode==='removeWall' ? ' [Hapus BN 0]' : '')));
-    banner(`Jatah Gerak ${val} · Sisa ${G.remainingSteps}${modeNote}`);
-
-    if (!hasOwnArcherOnBoard(G.mySide) && !G.lockedPieceCell){
-      const spots = getReviveSpotsForMyPanglima();
-      const bRevive = document.createElement('button');
-      bRevive.type = 'button';
-      bRevive.className = 'secondary' + (G.reviveMode ? ' active' : '');
-      bRevive.style.marginTop = '8px';
-      bRevive.textContent = G.reviveMode
-        ? 'Batal Revive'
-        : `Revive Pemanah (Pakai ${val} → Ganti Giliran)`;
-      bRevive.disabled = spots.length === 0;
-      bRevive.onclick = () => toggleReviveMode();
-      box.appendChild(bRevive);
-    }
-
-    if (hasOwnSoldierOnBoard(G.mySide)){
-      const myWallCount = countWallsForSide(G.walls, G.mySide);
-      const row = document.createElement('div');
-      row.className = 'row';
-      row.style.marginTop = '8px';
-
-      const bPlace = document.createElement('button');
-      bPlace.type = 'button';
-      bPlace.className = 'secondary' + (G.wallActionMode==='placeWall'?' active':'');
-      bPlace.textContent = `Taruh BN (${myWallCount}/1)`;
-      bPlace.disabled = G.remainingSteps < 1 || myWallCount >= 1;
-      bPlace.onclick = () => setWallMode('placeWall');
-
-      const bMove = document.createElement('button');
-      bMove.type = 'button';
-      bMove.className = 'secondary' + ((G.wallActionMode==='moveWallSrc'||G.wallActionMode==='moveWallDest')?' active':'');
-      bMove.textContent = 'Pindah BN';
-      bMove.disabled = G.remainingSteps < 1 || myWallCount < 1;
-      bMove.onclick = () => setWallMode('moveWallSrc');
-
-      const bDel = document.createElement('button');
-      bDel.type = 'button';
-      bDel.className = 'secondary' + (G.wallActionMode==='removeWall'?' active':'');
-      bDel.textContent = 'Hapus BN';
-      bDel.disabled = myWallCount < 1;
-      bDel.onclick = () => setWallMode('removeWall');
-
-      row.appendChild(bPlace);
-      row.appendChild(bMove);
-      row.appendChild(bDel);
-      box.appendChild(row);
-    }
-
+    banner(`Jatah Gerak ${val} · Sisa ${G.remainingSteps}`);
     const bDone = document.createElement('button');
     bDone.type = 'button';
     bDone.className = 'secondary';
@@ -786,9 +646,6 @@ function renderBattleControls(){
       G.remainingSteps = 0;
       G.selectedCell = null;
       G.lockedPieceCell = null;
-      G.reviveMode = false;
-      G.wallActionMode = null;
-      G.selectedWallSrc = null;
       finalizeOperationIfDone(G.mySide);
     };
     box.appendChild(bDone);
@@ -826,78 +683,6 @@ function onCellClickForcedShift(cell){
   finalizeOperationIfDone(cur.moverSide);
 }
 
-function onCellClickWallAction(cell){
-  if (G.wallActionMode === 'placeWall'){
-    if (countWallsForSide(G.walls, G.mySide) >= 1){
-      flashInvalid(cell);
-      warnInline('Maksimal 1 Benteng per pemain.');
-      playSfx('invalid');
-      return;
-    }
-    if (G.remainingSteps < 1){ warnInline('Butuh minimal 1 poin gerak.'); playSfx('invalid'); return; }
-    if (G.boardPieces[cell] || G.walls[cell]){ flashInvalid(cell); warnInline('Petak harus kosong.'); playSfx('invalid'); return; }
-    if (G.markasCell[G.mySide] === cell){ flashInvalid(cell); warnInline('Tidak boleh di Markas sendiri.'); playSfx('invalid'); return; }
-    G.walls[cell] = { side: G.mySide };
-    G.lastAnimatedCell = cell;
-    G.trailCells = [cell];
-    G.lastMoveEdge = { from: null, to: cell, path: [cell] };
-    G.remainingSteps -= 1;
-    G.wallActionMode = null;
-    if (G.remainingSteps > 0 && G.lockedPieceCell) G.selectedCell = G.lockedPieceCell;
-    playSfx('wall');
-    send({ type:'wallPlace', side:G.mySide, cell });
-    logShortMove('BN', 1, cell);
-    if (G.remainingSteps === 0) finalizeOperationIfDone(G.mySide);
-    else renderAll();
-    return;
-  }
-
-  if (G.wallActionMode === 'moveWallSrc'){
-    if (G.remainingSteps < 1){ warnInline('Butuh minimal 1 poin gerak.'); playSfx('invalid'); return; }
-    if (!G.walls[cell]){ flashInvalid(cell); warnInline('Pilih petak Benteng.'); playSfx('invalid'); return; }
-    G.selectedWallSrc = cell;
-    G.wallActionMode = 'moveWallDest';
-    playSfx('select');
-    renderAll();
-    return;
-  }
-
-  if (G.wallActionMode === 'moveWallDest'){
-    if (cell === G.selectedWallSrc){ G.wallActionMode = 'moveWallSrc'; G.selectedWallSrc = null; playSfx('select'); renderAll(); return; }
-    if (G.boardPieces[cell] || G.walls[cell]){ flashInvalid(cell); warnInline('Petak tujuan harus kosong.'); playSfx('invalid'); return; }
-    if (G.markasCell[G.mySide] === cell){ flashInvalid(cell); warnInline('Tidak boleh di Markas sendiri.'); playSfx('invalid'); return; }
-    const wInfo = G.walls[G.selectedWallSrc];
-    const from = G.selectedWallSrc;
-    delete G.walls[from];
-    G.walls[cell] = wInfo;
-    G.lastAnimatedCell = cell;
-    recordMoveTrail(from, cell);
-    G.selectedWallSrc = null;
-    G.wallActionMode = null;
-    G.remainingSteps -= 1;
-    if (G.remainingSteps > 0 && G.lockedPieceCell) G.selectedCell = G.lockedPieceCell;
-    playSfx('wall');
-    send({ type:'wallMove', side:G.mySide, src:from, dest:cell });
-    logShortMove('BN', 1, cell);
-    if (G.remainingSteps === 0) finalizeOperationIfDone(G.mySide);
-    else renderAll();
-    return;
-  }
-
-  if (G.wallActionMode === 'removeWall'){
-    if (!G.walls[cell]){ flashInvalid(cell); warnInline('Pilih petak Benteng.'); playSfx('invalid'); return; }
-    delete G.walls[cell];
-    G.trailCells = [cell];
-    G.lastMoveEdge = { from: null, to: cell, path: [cell] };
-    G.wallActionMode = null;
-    if (G.remainingSteps > 0 && G.lockedPieceCell) G.selectedCell = G.lockedPieceCell;
-    playSfx('wall');
-    send({ type:'wallRemove', side:G.mySide, cell });
-    logShortMove('BN', 0, cell);
-    renderAll();
-  }
-}
-
 function onCellClickBattle(cell){
   if (G.forcedShiftQueue.length > 0){
     onCellClickForcedShift(cell);
@@ -905,16 +690,6 @@ function onCellClickBattle(cell){
   }
   if (G.activeSide !== G.mySide) return;
   if (G.remainingSteps<=0) return;
-
-  if (G.reviveMode){
-    completeArcherReviveAt(cell);
-    return;
-  }
-
-  if (G.wallActionMode){
-    onCellClickWallAction(cell);
-    return;
-  }
 
   const piece = G.boardPieces[cell];
 
@@ -1017,11 +792,10 @@ function finalizeOperationIfDone(mySide){
   const enemySide = otherSide(mySide);
   const selfBlunder = pemanahHasLineToEnemyPanglima(G.boardPieces, enemySide, G.walls);
   const sealPL = wouldSealOwnPanglima(G.boardPieces, mySide, G.walls);
-  const sealMK = wouldSealOwnMarkas(G.boardPieces, mySide, G.markasCell[mySide], G.walls);
-  if (selfBlunder || sealPL || sealMK){
+  if (selfBlunder || sealPL){
     const reason = selfBlunder
       ? 'Panglima berada tepat 3 petak lurus dari Pemanah lawan.'
-      : (sealPL ? 'Menutup total akses Panglima sendiri.' : 'Menutup total akses Markas sendiri.');
+      : 'Menutup total akses Panglima sendiri.';
     revertOperation(mySide, reason);
     return;
   }
@@ -1051,9 +825,6 @@ function finalizeOperationIfDone(mySide){
   G.opMoveCount = 0;
   G.opLastPieceType = null;
   G.opLastDestCell = null;
-  G.reviveMode = false;
-  G.wallActionMode = null;
-  G.selectedWallSrc = null;
   checkAndReshufflePoolIfExhausted();
   finishMyTurn(usedVal);
 }
@@ -1066,9 +837,6 @@ function revertOperation(mySide, reasonText){
   G.opMoveCount = 0;
   G.opLastPieceType = null;
   G.opLastDestCell = null;
-  G.reviveMode = false;
-  G.wallActionMode = null;
-  G.selectedWallSrc = null;
   G.illegalPoints[mySide] = (G.illegalPoints[mySide]||0) + 1;
   const pts = G.illegalPoints[mySide];
   playSfx('invalid');
@@ -1113,7 +881,7 @@ function advanceTurn(sideThatActed, usedValue){
   G.turnsLeft[sideThatActed] = Math.max(0, G.turnsLeft[sideThatActed]-1);
   G.activeSide = sideThatActed==='p1' ? 'p2' : 'p1';
   if (G.turnsLeft.p1<=0 && G.turnsLeft.p2<=0){
-    startRoundTransition();
+    startRoundWallPhase();
   } else {
     renderAll();
     maybeTriggerBotBattleTurn();
@@ -1124,20 +892,93 @@ function respawnFallenArchersForNewRound(){
   ['p1','p2'].forEach(side=>{
     const hasArcher = Object.values(G.boardPieces).some(p=>p.side===side && p.type==='PM');
     if (hasArcher) return;
+    const candidates = [G.initialArcherCell[side]];
     const backRow = backRowOf(side);
-    const candidates = [];
-    if (G.initialArcherCell[side]) candidates.push(G.initialArcherCell[side]);
     for (let c=1;c<=COLS;c++){
       const cell = cellId(backRow, c);
       if (!candidates.includes(cell)) candidates.push(cell);
     }
-    const spawnCell = candidates.find(cell=> !G.boardPieces[cell] && !G.walls[cell] && cell!==G.markasCell[side]);
+    const spawnCell = candidates.find(cell=> cell && !G.boardPieces[cell] && !G.walls[cell] && cell!==G.markasCell[side]);
     if (spawnCell){
       G.boardPieces[spawnCell] = { type:'PM', side };
       G.lastAnimatedCell = spawnCell;
       logShortMove('PM', 0, spawnCell);
     }
   });
+}
+
+function startRoundWallPhase(){
+  if (G.round >= 3){
+    endGame('draw', 'Kuota Ronde 3 habis tanpa pemenang.');
+    return;
+  }
+  G.round = G.round + 1;
+  respawnFallenArchersForNewRound();
+  G.phase = 'roundWallMove';
+  G.roundWallMoverSide = 'p1';
+  G.selectedCell = null;
+  G.lockedPieceCell = null;
+  G.remainingSteps = 0;
+  G.activePoolIdx = null;
+  G.forcedShiftQueue = [];
+  renderAll();
+  if (G.mode === 'bot' && G.roundWallMoverSide === Bot.side){
+    setTimeout(()=>safeBotCall(()=>Bot.takeRoundWallMove()), 450);
+  }
+}
+
+function onCellClickRoundWallMove(cell){
+  if (G.phase !== 'roundWallMove') return;
+  if (G.roundWallMoverSide !== G.mySide) return;
+  const srcWallCell = findWallCellForSide(G.walls, G.mySide);
+  if (!srcWallCell){
+    advanceRoundWallMover();
+    return;
+  }
+  if (cell === srcWallCell){
+    flashInvalid(cell);
+    warnInline('Wajib memindahkan Benteng ke petak lain.');
+    playSfx('invalid');
+    return;
+  }
+  if (G.boardPieces[cell] || G.walls[cell] || cell === G.markasCell[G.mySide]){
+    flashInvalid(cell);
+    warnInline('Petak tujuan harus kosong dan bukan Markas.');
+    playSfx('invalid');
+    return;
+  }
+
+  const wInfo = G.walls[srcWallCell];
+  delete G.walls[srcWallCell];
+  G.walls[cell] = wInfo;
+  G.lastAnimatedCell = cell;
+  recordMoveTrail(srcWallCell, cell);
+  playSfx('wall');
+  send({ type:'roundWallMove', side:G.mySide, src:srcWallCell, dest:cell });
+  logShortMove('BN', 1, cell);
+  renderBoard();
+  advanceRoundWallMover();
+}
+
+function advanceRoundWallMover(){
+  if (G.roundWallMoverSide === 'p1'){
+    G.roundWallMoverSide = 'p2';
+    renderAll();
+    if (G.mode === 'bot' && G.roundWallMoverSide === Bot.side){
+      setTimeout(()=>safeBotCall(()=>Bot.takeRoundWallMove()), 450);
+    }
+    return;
+  }
+
+  G.roundWallMoverSide = null;
+  G.turnsLeft = { p1: TURNS_PER_ROUND, p2: TURNS_PER_ROUND };
+  if (!G.myPool.length || G.myPool.every(s=>s.used)){
+    applySharedCombo(G.comboCycle + 1);
+  }
+  G.activeSide = 'p1';
+  G.phase = 'battle';
+  renderAll();
+  maybeTriggerBotBattleTurn();
 }
 
 function handleMessage(msg){
@@ -1155,47 +996,43 @@ function handleMessage(msg){
         G.comboSeed = msg.seed;
         applySharedCombo(0);
       }
-      G.peerReadyValue = true;
-      G.peerReadySplit = true;
-      document.getElementById('cardReadyStatus').textContent = G.myReadyValue ? 'Kedua pemain siap!' : 'Lawan sudah siap, klik Mulai Bermain.';
+      G.peerReadyStart = true;
+      document.getElementById('cardReadyStatus').textContent = G.myReadyStart ? 'Kedua pemain siap!' : 'Lawan sudah siap, klik Mulai Bermain.';
       checkBothReadyStart();
       break;
 
-    case 'valueReady':
-      G.peerReadyValue = true;
-      checkBothValueReady();
-      break;
-
-    case 'splitReady':
-      G.peerReadySplit = true;
-      checkBothSplitReady();
-      break;
-
     case 'place':
-      G.boardPieces[msg.cell] = { type: msg.pieceType, side: msg.side };
-      G.lastAnimatedCell = msg.cell;
-      if (msg.pieceType==='PM') G.initialArcherCell[msg.side] = msg.cell;
-      if ((msg.pieceType==='PH' || msg.pieceType==='PV' || msg.pieceType==='PG') && !G.guardOrderBySide[msg.side]){
-        G.guardOrderBySide[msg.side] = msg.pieceType;
+      if (msg.pieceType === 'BN'){
+        G.walls[msg.cell] = { side: msg.side };
+        G.lastAnimatedCell = msg.cell;
+        G.trailCells = [msg.cell];
+        G.lastMoveEdge = { from: null, to: msg.cell, path: [msg.cell] };
+        playSfx('wall');
+      } else {
+        G.boardPieces[msg.cell] = { type: msg.pieceType, side: msg.side };
+        G.lastAnimatedCell = msg.cell;
+        playSfx('move');
       }
-      G.placedTypesBySide[msg.side].push(msg.pieceType);
+      G.placedExtraBySide[msg.side].push(msg.pieceType);
       G.placementIndex++;
-      playSfx('move');
       logShortMove(msg.pieceType, 0, msg.cell);
       if (G.placementIndex >= G.placementSeq.length) startBattlePhase();
       else renderPlacementControls();
       renderBoard();
       break;
 
-    case 'markMarkas':
-      G.markasCell[msg.side] = msg.cell;
-      G.placedTypesBySide[msg.side].push('MARKAS');
-      G.placementIndex++;
-      log(`🏰0${msg.cell}`);
-      if (G.placementIndex >= G.placementSeq.length) startBattlePhase();
-      else renderPlacementControls();
+    case 'roundWallMove': {
+      const wInfo = G.walls[msg.src] || { side: msg.side };
+      delete G.walls[msg.src];
+      G.walls[msg.dest] = wInfo;
+      G.lastAnimatedCell = msg.dest;
+      recordMoveTrail(msg.src, msg.dest);
+      playSfx('wall');
+      logShortMove('BN', 1, msg.dest);
       renderBoard();
+      advanceRoundWallMover();
       break;
+    }
 
     case 'move': {
       G.boardPieces[msg.dest] = G.boardPieces[msg.src];
@@ -1214,44 +1051,6 @@ function handleMessage(msg){
       renderBoard();
       break;
     }
-
-    case 'archerRevive':
-      G.boardPieces[msg.cell] = { type:'PM', side:msg.side };
-      G.lastAnimatedCell = msg.cell;
-      G.trailCells = [msg.cell];
-      G.lastMoveEdge = { from: null, to: msg.cell, path: [msg.cell] };
-      playSfx('revive');
-      logShortMove('PM', 1, msg.cell);
-      renderBoard();
-      break;
-
-    case 'wallPlace':
-      G.walls[msg.cell] = { side: msg.side };
-      G.lastAnimatedCell = msg.cell;
-      G.trailCells = [msg.cell];
-      G.lastMoveEdge = { from: null, to: msg.cell, path: [msg.cell] };
-      playSfx('wall');
-      logShortMove('BN', 1, msg.cell);
-      renderBoard();
-      break;
-
-    case 'wallMove':
-      G.walls[msg.dest] = G.walls[msg.src] || { side: msg.side };
-      delete G.walls[msg.src];
-      G.lastAnimatedCell = msg.dest;
-      recordMoveTrail(msg.src, msg.dest);
-      playSfx('wall');
-      logShortMove('BN', 1, msg.dest);
-      renderBoard();
-      break;
-
-    case 'wallRemove':
-      delete G.walls[msg.cell];
-      G.trailCells = [msg.cell];
-      playSfx('wall');
-      logShortMove('BN', 0, msg.cell);
-      renderBoard();
-      break;
 
     case 'forcedShift': {
       G.boardPieces[msg.dest] = G.boardPieces[msg.src];
@@ -1294,62 +1093,9 @@ function handleMessage(msg){
       advanceTurn(msg.side, msg.value);
       break;
 
-    case 'roundReady':
-      G.roundReadyPeer = true;
-      checkBothRoundReady();
+    case 'surrender':
+      endGame(otherSide(msg.side), `${sideLabel(msg.side)} menyerah.`);
       break;
-
-    case 'gameOverAck':
-      break;
-  }
-}
-
-function startRoundTransition(){
-  G.phase = 'roundTransition';
-  G.roundReadyMe = false; G.roundReadyPeer = false;
-  document.getElementById('phaseTitle').textContent = 'Transisi Ronde';
-  const box = document.getElementById('phaseControls');
-  let readyLabel;
-  if (G.round === 1){
-    banner('Ronde 1 selesai! Lanjut Ronde 2.');
-    readyLabel = 'Siap Lanjut Ronde 2';
-  } else if (G.round === 2){
-    banner('Ronde 2 selesai! Lanjut Ronde 3 (Sudden Death).');
-    readyLabel = 'Siap Lanjut Ronde 3';
-  } else {
-    endGame('draw', 'Kuota Ronde 3 habis tanpa pemenang.');
-    return;
-  }
-  box.innerHTML = `<button id="btnRoundReady">${readyLabel}</button>`;
-  document.getElementById('btnRoundReady').onclick = () => {
-    G.roundReadyMe = true;
-    document.getElementById('btnRoundReady').disabled = true;
-    send({type:'roundReady'});
-    checkBothRoundReady();
-  };
-  if (G.mode==='bot'){
-    setTimeout(()=>safeBotCall(()=>Bot.handleRoundTransition()), 400);
-  }
-}
-
-function checkBothRoundReady(){
-  if (G.roundReadyMe && G.roundReadyPeer){
-    if (G.round===1){
-      G.round = 2;
-    } else if (G.round===2){
-      G.round = 3;
-    }
-    respawnFallenArchersForNewRound();
-    G.turnsLeft = {p1:7, p2:7};
-    if (!G.myPool.length || G.myPool.every(s=>s.used)){
-      applySharedCombo(G.comboCycle + 1);
-    }
-    G.activeSide = 'p1';
-    G.phase = 'battle';
-    G.remainingSteps = 0; G.activePoolIdx = null; G.selectedCell = null; G.lockedPieceCell = null;
-    G.reviveMode = false; G.wallActionMode = null; G.selectedWallSrc = null; G.forcedShiftQueue = [];
-    renderAll();
-    maybeTriggerBotBattleTurn();
   }
 }
 
@@ -1364,11 +1110,23 @@ function endGame(winnerSide, reasonText){
   showOverlay(`
     <h2 style="margin-top:0;color:${winnerSide==='draw'?'var(--gold)':(winnerSide===G.mySide?'var(--green)':'var(--red)')}">${title}</h2>
     <p>${reasonText}</p>
-    <button class="secondary" onclick="location.reload()">Main Lagi (Reload)</button>
+    <button class="secondary" onclick="goHome()">Kembali ke Lobby</button>
   `);
 }
 
 function computeLegalTargets(){
+  if (G.phase === 'roundWallMove' && G.roundWallMoverSide === G.mySide){
+    const out = [];
+    for (let r=0;r<ROWS.length;r++){
+      for (let c=1;c<=COLS;c++){
+        const id = cellId(r,c);
+        if (!G.boardPieces[id] && !G.walls[id] && id !== G.markasCell[G.mySide]){
+          out.push(id);
+        }
+      }
+    }
+    return out;
+  }
   if (G.phase!=='battle') return [];
   if (G.forcedShiftQueue.length > 0){
     const cur = G.forcedShiftQueue[0];
@@ -1377,11 +1135,8 @@ function computeLegalTargets(){
     }
     return [];
   }
-  if (G.reviveMode){
-    return getReviveSpotsForMyPanglima();
-  }
   const activeSrc = G.selectedCell || G.lockedPieceCell;
-  if (!activeSrc || G.remainingSteps<=0 || G.wallActionMode) return [];
+  if (!activeSrc || G.remainingSteps<=0) return [];
   return movesForPiece(G.boardPieces, G.mySide, activeSrc, G.remainingSteps, G.markasCell, activePoolValue(), G.walls).map(m=>m.dest);
 }
 
@@ -1398,6 +1153,10 @@ function renderBoard(){
     ? Array.from({length: COLS}, (_, i) => COLS - i)
     : Array.from({length: COLS}, (_, i) => i + 1);
 
+  const wallSrcHighlight = (G.phase === 'roundWallMove' && G.roundWallMoverSide === G.mySide)
+    ? findWallCellForSide(G.walls, G.mySide)
+    : null;
+
   for (const r of rowIndices){
     for (const c of colIndices){
       const id = cellId(r,c);
@@ -1407,7 +1166,6 @@ function renderBoard(){
       if (tSide) div.classList.add('tunnel-'+tSide);
       if (G.markasCell.p1===id) div.classList.add('markas-p1');
       if (G.markasCell.p2===id) div.classList.add('markas-p2');
-      if (SAFE_CELLS.has(id)) div.classList.add('safe-cell');
       div.id = 'cell-'+id;
       const coord = document.createElement('span'); coord.className='coord'; coord.textContent=id;
       div.appendChild(coord);
@@ -1446,17 +1204,20 @@ function renderBoard(){
         div.appendChild(span);
       }
 
-      if (G.selectedCell===id || G.selectedWallSrc===id) div.classList.add('selected');
+      if (G.selectedCell===id || wallSrcHighlight===id) div.classList.add('selected');
       if (legalTargets.has(id)) div.classList.add('legal-target');
 
       const isForcedMine = G.forcedShiftQueue.length > 0 && G.forcedShiftQueue[0].piece.side === G.mySide;
+      const isRoundWallMine = G.phase === 'roundWallMove' && G.roundWallMoverSide === G.mySide;
       const clickable = (G.phase==='setupPlacement' && currentPlacementSide()===G.mySide) ||
-                         (G.phase==='battle' && (isForcedMine || G.activeSide===G.mySide));
+                         (G.phase==='battle' && (isForcedMine || G.activeSide===G.mySide)) ||
+                         isRoundWallMine;
       if (clickable){
         div.classList.add('clickable');
         div.onclick = () => {
           if (G.phase==='setupPlacement') onCellClickPlacement(id);
           else if (G.phase==='battle') onCellClickBattle(id);
+          else if (G.phase==='roundWallMove') onCellClickRoundWallMove(id);
         };
       }
       board.appendChild(div);
