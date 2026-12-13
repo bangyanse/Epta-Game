@@ -1,7 +1,6 @@
 'use strict';
 const Bot = {
   side: 'p2', enemySide: 'p1',
-  bawahVal: 6,
   pool: [],
   comboCycle: 0,
 
@@ -11,21 +10,17 @@ const Bot = {
   },
 
   init(){
-    G.sharedAtasVal = 6;
-    G.sharedBawahVal = 6;
     const seed = ensureComboSeed();
     this.comboCycle = 0;
-    this.pool = generateSharedComboValues(seed, this.comboCycle).map(v=>({value:v, used:false}));
-    G.peerReadyValue = true;
-    G.peerReadySplit = true;
+    this.pool = generateCombo18Values(seed, this.comboCycle).map(v=>({value:v, used:false}));
+    G.peerReadyStart = true;
   },
 
   onHumanMessage(msg){
     if (msg.type === 'readyStart' && msg.seed){
       G.comboSeed = msg.seed;
-      this.pool = generateSharedComboValues(G.comboSeed, this.comboCycle).map(v=>({value:v, used:false}));
-      G.peerReadyValue = true;
-      G.peerReadySplit = true;
+      this.pool = generateCombo18Values(G.comboSeed, this.comboCycle).map(v=>({value:v, used:false}));
+      G.peerReadyStart = true;
       checkBothReadyStart();
     } else if (msg.type === 'forcedShift'){
       if (G.forcedShiftQueue.length > 0 && G.forcedShiftQueue[0].piece.side === this.side){
@@ -55,38 +50,21 @@ const Bot = {
   takePlacementTurn(){
     if (G.phase!=='setupPlacement' || currentPlacementSide()!==this.side) return;
     const kind = placementStepKind(this.side);
-    if (kind==='MARKAS'){
-      const cell = this.pickMarkasCell();
-      if (!cell) return;
-      handleMessage({type:'markMarkas', side:this.side, cell});
-      return;
-    }
     const cell = this.pickPlacementCell(kind);
     if (!cell) return;
     handleMessage({type:'place', side:this.side, pieceType:kind, cell});
   },
 
-  pickMarkasCell(){
-    const backRow = backRowOf(this.side);
-    const empties = [];
-    for (let c=1;c<=COLS;c++){ const cell=cellId(backRow,c); if (!G.boardPieces[cell]) empties.push(cell); }
-    return shuffle(empties)[0] || null;
-  },
-
   pickPlacementCell(type){
     const isEmpty = (cell)=>!G.boardPieces[cell] && !G.walls[cell] && cell!==G.markasCell[this.side];
     const isSafe = (cell)=>{
-      if (type!=='PG' && type!=='PJ') return true;
+      if (type!=='PG') return true;
       const testBoard = {...G.boardPieces, [cell]: {type, side:this.side}};
       return !wouldSealOwnPanglima(testBoard, this.side, G.walls);
     };
     const backRow = backRowOf(this.side);
     const midRow = this.side==='p1' ? 1 : ROWS.length-2;
     const frontRow = this.side==='p1' ? 2 : 4;
-
-    if (type==='PL' || type==='PM'){
-      for (const c of shuffle(Array.from({length:COLS},(_,i)=>i+1))){ const cell=cellId(backRow,c); if (isEmpty(cell)) return cell; }
-    }
     const plEntry = Object.entries(G.boardPieces).find(([c,p])=>p.side===this.side&&p.type==='PL');
     const preferred = [];
     if (plEntry){
@@ -103,18 +81,28 @@ const Bot = {
     return null;
   },
 
-  handleRoundTransition(){
-    if (!this.pool.length || this.pool.every(s=>s.used)){
-      this.ensurePoolForCurrentRound();
+  takeRoundWallMove(){
+    if (G.phase !== 'roundWallMove' || G.roundWallMoverSide !== this.side) return;
+    const src = findWallCellForSide(G.walls, this.side);
+    if (!src){ advanceRoundWallMover(); return; }
+    const candidates = [];
+    for (let r=0;r<ROWS.length;r++){
+      for (let c=1;c<=COLS;c++){
+        const dest = cellId(r,c);
+        if (dest !== src && !G.boardPieces[dest] && !G.walls[dest] && dest !== G.markasCell[this.side]){
+          candidates.push(dest);
+        }
+      }
     }
-    G.roundReadyPeer = true;
-    checkBothRoundReady();
+    if (!candidates.length){ advanceRoundWallMover(); return; }
+    const dest = shuffle(candidates)[0];
+    handleMessage({ type:'roundWallMove', side:this.side, src, dest });
   },
 
   ensurePoolForCurrentRound(){
     if (!this.pool.length || this.pool.every(s=>s.used)){
       this.comboCycle = Math.max(this.comboCycle, G.comboCycle || 0);
-      this.pool = generateSharedComboValues(ensureComboSeed(), this.comboCycle).map(v=>({value:v, used:false}));
+      this.pool = generateCombo18Values(ensureComboSeed(), this.comboCycle).map(v=>({value:v, used:false}));
     }
   },
 
@@ -133,7 +121,7 @@ const Bot = {
     handleMessage({type:'move', side:this.side, src, dest});
   },
 
-  executeChainSteps(startSrc, startDest, poolIdx, maxSteps){
+  executeChainSteps(startSrc, startDest, poolIdx){
     const slotVal = this.pool[poolIdx].value;
     let curCell = startDest;
     let spent = moveCostForPiece(G.boardPieces[startSrc]?.type || 'PL', startSrc, startDest);
@@ -187,32 +175,13 @@ const Bot = {
     });
   },
 
-  tryReviveOwnArcher(){
-    const hasArcher = Object.values(G.boardPieces).some(p=>p && p.side===this.side && p.type==='PM');
-    if (hasArcher) return false;
-    const spots = availableArcherReviveCellsNearPanglima(G.boardPieces, this.side, G.markasCell, G.walls);
-    if (!spots.length) return false;
-    const freeIdx = this.pool.findIndex(s=>!s.used);
-    if (freeIdx < 0) return false;
-
-    const chosenSpot = shuffle(spots)[0];
-    this.beginOperation(freeIdx);
-    G.boardPieces[chosenSpot] = { type:'PM', side:this.side };
-    G.lastAnimatedCell = chosenSpot;
-    handleMessage({ type:'archerRevive', side:this.side, cell:chosenSpot });
-    this.finalizeOperation();
-    return true;
-  },
-
   finalizeOperation(){
     if (G.gameEnded) return;
     const mySide = this.side, enemySide = this.enemySide;
     const selfBlunder = pemanahHasLineToEnemyPanglima(G.boardPieces, enemySide, G.walls);
     const sealPL = wouldSealOwnPanglima(G.boardPieces, mySide, G.walls);
-    const sealMK = wouldSealOwnMarkas(G.boardPieces, mySide, G.markasCell[mySide], G.walls);
-    if (selfBlunder || sealPL || sealMK){
-      const reason = selfBlunder ? 'blunder — Panglima kena garis Pemanah lawan'
-        : (sealPL ? 'melanggar Celah Wajib (Panglima)' : 'melanggar Celah Wajib (Markas)');
+    if (selfBlunder || sealPL){
+      const reason = selfBlunder ? 'blunder — Panglima kena garis Pemanah lawan' : 'menutup total akses Panglima sendiri';
       this.revertOperation(reason);
       return;
     }
@@ -240,7 +209,7 @@ const Bot = {
     advanceTurn(mySide, usedVal);
   },
 
-  revertOperation(reasonText){
+  revertOperation(){
     G.boardPieces = this.boardBeforeOperation;
     G.walls = this.wallsBeforeOperation || {};
     G.illegalPoints[this.side] = (G.illegalPoints[this.side]||0) + 1;
@@ -266,7 +235,7 @@ const Bot = {
       advanceTurn(this.side, poolVal);
       return;
     }
-    this.executeChainSteps(first.src, first.dest, idx, poolVal);
+    this.executeChainSteps(first.src, first.dest, idx);
   },
 
   takeBattleTurn(){
@@ -278,7 +247,7 @@ const Bot = {
       const rescue = this.findBestNeutralizingMove();
       if (rescue){
         this.beginOperation(rescue.poolIdx);
-        this.executeChainSteps(rescue.src, rescue.dest, rescue.poolIdx, rescue.value);
+        this.executeChainSteps(rescue.src, rescue.dest, rescue.poolIdx);
         return;
       }
     }
@@ -311,7 +280,6 @@ const Bot = {
     const threat = this.findThreatToOwnPanglima();
     const first = this.chooseBestMove(threat);
     if (!first){
-      if (this.tryReviveOwnArcher()) return;
       const freeIdx = this.pool.findIndex(s=>!s.used);
       if (freeIdx>=0){
         this.pool[freeIdx].used = true;
@@ -323,10 +291,10 @@ const Bot = {
       return;
     }
     this.beginOperation(first.poolIdx);
-    this.executeChainSteps(first.src, first.dest, first.poolIdx, first.value);
+    this.executeChainSteps(first.src, first.dest, first.poolIdx);
   },
 
-  MAX_SINGLE_MOVE_VALUE: 4,
+  MAX_SINGLE_MOVE_VALUE: 6,
   LOOKAHEAD_BEAM_WIDTH: 10,
   LOOKAHEAD_WEIGHT: 0.6,
 
@@ -369,8 +337,7 @@ const Bot = {
 
     const selfBlunder = pemanahHasLineToEnemyPanglima(boardAfterFirst, this.enemySide, G.walls);
     const sealPL = wouldSealOwnPanglima(boardAfterFirst, this.side, G.walls);
-    const sealMK = wouldSealOwnMarkas(boardAfterFirst, this.side, G.markasCell[this.side], G.walls);
-    if (selfBlunder || sealPL || sealMK){
+    if (selfBlunder || sealPL){
       return { ...cand, finalScore: -Infinity };
     }
 
@@ -423,18 +390,15 @@ const Bot = {
       const dAfter = manhattan(move.dest, pCell);
       score += (dBefore-dAfter)*10;
       const boardAfter = {...board}; delete boardAfter[src]; boardAfter[move.dest] = piece;
-      if (lineOfSightClear(boardAfter, move.dest, pCell, enemySide, G.walls)) score += 10000;
+      if (lineOfSightClear(boardAfter, move.dest, pCell, G.walls)) score += 10000;
     }
 
-    if (piece.type==='PL' && ownPlEntry){
-      if (SAFE_CELLS.has(move.dest)) score += 120;
-      if (!threat){
-        const enemyMarkas = G.markasCell[enemySide];
-        if (enemyMarkas){
-          const dBefore = manhattan(src, enemyMarkas);
-          const dAfter = manhattan(move.dest, enemyMarkas);
-          score += (dBefore-dAfter)*8;
-        }
+    if (piece.type==='PL' && ownPlEntry && !threat){
+      const enemyMarkas = G.markasCell[enemySide];
+      if (enemyMarkas){
+        const dBefore = manhattan(src, enemyMarkas);
+        const dAfter = manhattan(move.dest, enemyMarkas);
+        score += (dBefore-dAfter)*8;
       }
     }
 
