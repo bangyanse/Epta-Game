@@ -1,6 +1,6 @@
 'use strict';
 /* =========================================================================
-   EPTA — KODE RAJA — core game logic (FULL REVISI v11)
+   EPTA — KODE RAJA — core game logic (FULL REVISI v12)
    ========================================================================= */
 
 const ROWS = ['A','B','C','D','E','F','G'];
