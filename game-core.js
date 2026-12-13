@@ -1,23 +1,15 @@
 'use strict';
 /* =========================================================================
-   EPTA — KODE RAJA — core game logic (FULL REVISI v12)
+   EPTA — KODE RAJA — core game logic (REVISI KOMBINASI 18 & BN RONDE)
    ========================================================================= */
 
 const ROWS = ['A','B','C','D','E','F','G'];
 const COLS = 7;
 
-const DB_ATAS = {
-  4: [[4,2,1,1],[3,3,1,1],[3,2,2,1],[2,2,2,2]],
-  5: [[4,4,1,1],[4,3,2,1],[4,2,2,2],[3,3,3,1],[3,3,2,2]],
-  6: [[4,4,3,1],[4,4,2,2],[4,3,3,2],[3,3,3,3]],
-};
-const DB_BAWAH = {
-  4: [[2,1,1]],
-  5: [[3,1,1],[2,2,1]],
-  6: [[4,1,1],[3,2,1],[2,2,2]],
-};
+const TOTAL_ROUND_POINTS = 18;
+const TURNS_PER_ROUND = 7;
 
-const PIECE_TYPES = ['PL','PM','PG','PJ'];
+const PIECE_TYPES = ['PL','PM','PG','PJ','BN'];
 const ALL_DIRS8 = [[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
 const ORTHO_DIRS4 = [[0,1],[0,-1],[1,0],[-1,0]];
 
@@ -50,23 +42,22 @@ function mulberry32(seedStr){
   };
 }
 
-function generateSharedComboValues(seedStr, cycleIdx=0){
-  const rng = mulberry32(`${seedStr}::6-6-cycle::${cycleIdx}`);
-  const topList = DB_ATAS[6];
-  const botList = DB_BAWAH[6];
-  const topPick = topList[Math.floor(rng() * topList.length)];
-  const botPick = botList[Math.floor(rng() * botList.length)];
-  const combined = [...topPick, ...botPick];
-  for (let i = combined.length - 1; i > 0; i--){
-    const j = Math.floor(rng() * (i + 1));
-    [combined[i], combined[j]] = [combined[j], combined[i]];
+function generateCombo18Values(seedStr, cycleIdx=0){
+  const rng = mulberry32(`${seedStr}::combo-18-7::${cycleIdx}`);
+  const arr = [1, 1, 1, 1, 1, 1, 1];
+  let rem = TOTAL_ROUND_POINTS - TURNS_PER_ROUND;
+  while (rem > 0){
+    const idx = Math.floor(rng() * TURNS_PER_ROUND);
+    if (arr[idx] < 6){
+      arr[idx] += 1;
+      rem -= 1;
+    }
   }
-  return combined;
-}
-
-function countWallsForSide(walls, side){
-  if (!walls) return 0;
-  return Object.values(walls).filter(w=> w && w.side === side).length;
+  for (let i = arr.length - 1; i > 0; i--){
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
 }
 
 function isPathBlockedByAnyPiece(board, src, dest, walls=null){
@@ -111,8 +102,13 @@ function moveCostForPiece(pieceType, src, dest){
     return -1;
   }
 
-  if (pieceType==='PM' || pieceType==='PJ'){
+  if (pieceType==='PM'){
     if (Math.abs(dr)<=1 && Math.abs(dc)<=1 && (dr!==0 || dc!==0)) return 1;
+    return -1;
+  }
+
+  if (pieceType==='PJ'){
+    if ((dr===0 || dc===0) && (Math.abs(dr)+Math.abs(dc)===1)) return 1;
     return -1;
   }
 
@@ -132,42 +128,15 @@ function checkAuraBlockade(board, targetCell, side){
       const sameColAdj = pc===tc && Math.abs(pr-tr)===1;
       if (sameRowAdj || sameColAdj) return true;
     }
-    if (p.type==='PH' && pr===tr && Math.abs(pc-tc)===1) return true;
-    if (p.type==='PV' && pc===tc && Math.abs(pr-tr)===1) return true;
   }
   return false;
 }
 
-function getGuardProtectedCells(board, side){
-  const protectedSet = new Set();
-  for (const key in board){
-    const p = board[key];
-    if (p.side !== side || p.type !== 'PG') continue;
-    const r = rOf(key), c = cOf(key);
-    ORTHO_DIRS4.forEach(([dr,dc])=>{
-      const nr = r+dr, nc = c+dc;
-      if (inBoard(nr,nc)) protectedSet.add(cellId(nr,nc));
-    });
-  }
-  return [...protectedSet];
-}
-
-const SAFE_CELLS = new Set(['B4','D2','D4','D6','F4']);
-
-function straightDistance(a,b){
-  const dr = rOf(b)-rOf(a), dc = cOf(b)-cOf(a);
-  if (dr===0 && dc===0) return 0;
-  if (dr===0) return Math.abs(dc);
-  if (dc===0) return Math.abs(dr);
-  return null;
-}
-
-function lineOfSightClear(board, fromCell, toCell, defenderSide, walls=null){
+function lineOfSightClear(board, fromCell, toCell, walls=null){
   const dr = Math.abs(rOf(toCell) - rOf(fromCell));
   const dc = Math.abs(cOf(toCell) - cOf(fromCell));
   const isOrtho = (dr===0 && dc===3) || (dc===0 && dr===3);
   if (!isOrtho) return false;
-  if (SAFE_CELLS.has(toCell)) return false;
   if (isPathBlockedByAnyPiece(board, fromCell, toCell, walls)) return false;
   return true;
 }
@@ -179,7 +148,7 @@ function pemanahHasLineToEnemyPanglima(board, attackerSide, walls=null){
   if (!plEntry) return null;
   const targetCell = plEntry[0];
   for (const [ac] of archers){
-    if (lineOfSightClear(board, ac, targetCell, defenderSide, walls)) return { archerCell:ac, targetCell };
+    if (lineOfSightClear(board, ac, targetCell, walls)) return { archerCell:ac, targetCell };
   }
   return null;
 }
@@ -188,7 +157,7 @@ function raySealedByOwn(board, fromCell, dr, dc, side, walls=null){
   const r = rOf(fromCell)+dr, c = cOf(fromCell)+dc;
   if (!inBoard(r,c)) return true;
   const cell = cellId(r,c);
-  if (walls && walls[cell]) return true;
+  if (walls && walls[cell] && walls[cell].side===side) return true;
   const occ = board[cell];
   return (occ && occ.side===side) || checkAuraBlockade(board, cell, side);
 }
@@ -197,11 +166,6 @@ function wouldSealOwnPanglima(board, side, walls=null){
   const entry = Object.entries(board).find(([c,p])=>p.side===side && p.type==='PL');
   if (!entry) return false;
   return ORTHO_DIRS4.every(([dr,dc])=>raySealedByOwn(board, entry[0], dr, dc, side, walls));
-}
-
-function wouldSealOwnMarkas(board, side, markasCell, walls=null){
-  if (!markasCell) return false;
-  return ORTHO_DIRS4.every(([dr,dc])=>raySealedByOwn(board, markasCell, dr, dc, side, walls));
 }
 
 function findPincerCapturedArchers(board, attackerSide, walls=null){
@@ -276,6 +240,14 @@ function availableArcherReviveCellsNearPanglima(board, side, markasCell=null, wa
   return out;
 }
 
+function findWallCellForSide(walls, side){
+  if (!walls) return null;
+  for (const cell in walls){
+    if (walls[cell] && walls[cell].side === side) return cell;
+  }
+  return null;
+}
+
 function validateMove(board, side, srcCell, destCell, markasCell=null, poolValue=null, walls=null){
   const piece = board[srcCell];
   if (!piece || piece.side!==side) return {ok:false, reason:'Bukan bidak Anda.'};
@@ -313,9 +285,22 @@ function movesForPiece(board, side, srcCell, maxSteps, markasCell=null, poolValu
   const r0 = rOf(srcCell), c0 = cOf(srcCell);
   const N = ROWS.length;
 
-  if (piece.type === 'PM' || piece.type === 'PJ'){
+  if (piece.type === 'PM'){
     if (maxSteps >= 1){
       ALL_DIRS8.forEach(([dr,dc])=>{
+        const nr = r0+dr, nc = c0+dc;
+        if (!inBoard(nr,nc)) return;
+        const dest = cellId(nr,nc);
+        const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue, walls);
+        if (chk.ok) out.push({dest, cost:1});
+      });
+    }
+    return out;
+  }
+
+  if (piece.type === 'PJ'){
+    if (maxSteps >= 1){
+      ORTHO_DIRS4.forEach(([dr,dc])=>{
         const nr = r0+dr, nc = c0+dc;
         if (!inBoard(nr,nc)) return;
         const dest = cellId(nr,nc);
