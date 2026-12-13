@@ -37,6 +37,8 @@ const Bot = {
           G.boardPieces[dest] = G.boardPieces[src];
           delete G.boardPieces[src];
           G.lastAnimatedCell = dest;
+          recordMoveTrail(src, dest);
+          playSfx('shift');
           G.forcedShiftQueue.shift();
           logShortMove(cur.piece.type, 1, dest);
           renderBoard();
@@ -129,6 +131,46 @@ const Bot = {
 
   applyMove(src, dest){
     handleMessage({type:'move', side:this.side, src, dest});
+  },
+
+  executeChainSteps(startSrc, startDest, poolIdx, maxSteps){
+    const slotVal = this.pool[poolIdx].value;
+    let curCell = startDest;
+    let spent = moveCostForPiece(G.boardPieces[startSrc]?.type || 'PL', startSrc, startDest);
+    if (spent <= 0) spent = 1;
+
+    this.applyMove(startSrc, startDest);
+    if (G.gameEnded) return;
+
+    while (spent < slotVal){
+      const movedPiece = G.boardPieces[curCell];
+      if (!movedPiece) break;
+      const rem = slotVal - spent;
+      const nextMoves = movesForPiece(G.boardPieces, this.side, curCell, rem, G.markasCell, slotVal, G.walls);
+      if (!nextMoves.length) break;
+
+      const threat = this.findThreatToOwnPanglima();
+      let bestNext = null;
+      for (const m of nextMoves){
+        const sim = {...G.boardPieces};
+        delete sim[curCell];
+        sim[m.dest] = movedPiece;
+        if (pemanahHasLineToEnemyPanglima(sim, this.enemySide, G.walls)) continue;
+        if (wouldSealOwnPanglima(sim, this.side, G.walls)) continue;
+        const sc = this.evaluateMove(this.side, G.boardPieces, curCell, movedPiece, m, threat);
+        if (!bestNext || sc > bestNext.score) bestNext = { dest: m.dest, cost: m.cost, score: sc };
+      }
+      if (!bestNext) break;
+
+      const prevCell = curCell;
+      curCell = bestNext.dest;
+      spent += bestNext.cost;
+      this.applyMove(prevCell, curCell);
+      if (G.gameEnded) return;
+    }
+
+    if (G.boardPieces[curCell]?.type === 'PG') this.resolveBotForcedShifts();
+    this.finalizeOperation();
   },
 
   resolveBotForcedShifts(){
@@ -224,10 +266,7 @@ const Bot = {
       advanceTurn(this.side, poolVal);
       return;
     }
-    this.applyMove(first.src, first.dest);
-    if (G.gameEnded) return;
-    if (G.boardPieces[first.dest]?.type === 'PG') this.resolveBotForcedShifts();
-    this.finalizeOperation();
+    this.executeChainSteps(first.src, first.dest, idx, poolVal);
   },
 
   takeBattleTurn(){
@@ -239,10 +278,7 @@ const Bot = {
       const rescue = this.findBestNeutralizingMove();
       if (rescue){
         this.beginOperation(rescue.poolIdx);
-        this.applyMove(rescue.src, rescue.dest);
-        if (G.gameEnded) return;
-        if (G.boardPieces[rescue.dest]?.type === 'PG') this.resolveBotForcedShifts();
-        this.finalizeOperation();
+        this.executeChainSteps(rescue.src, rescue.dest, rescue.poolIdx, rescue.value);
         return;
       }
     }
@@ -287,10 +323,7 @@ const Bot = {
       return;
     }
     this.beginOperation(first.poolIdx);
-    this.applyMove(first.src, first.dest);
-    if (G.gameEnded) return;
-    if (G.boardPieces[first.dest]?.type === 'PG') this.resolveBotForcedShifts();
-    this.finalizeOperation();
+    this.executeChainSteps(first.src, first.dest, first.poolIdx, first.value);
   },
 
   MAX_SINGLE_MOVE_VALUE: 4,
