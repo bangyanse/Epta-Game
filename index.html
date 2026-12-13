@@ -321,7 +321,46 @@
   }
   .cell.invalid-flash { animation: flashRed 0.45s ease; }
 
-  /* Token bidak organik (bukan kotak kartu kaku) */
+  @keyframes trailFade {
+    0% {
+      background-color: rgba(168, 121, 22, 0.34);
+      box-shadow: inset 0 0 0 2px rgba(168, 121, 22, 0.72);
+    }
+    100% {
+      background-color: rgba(168, 121, 22, 0.08);
+      box-shadow: inset 0 0 0 1px rgba(168, 121, 22, 0.25);
+    }
+  }
+  @keyframes trailPing {
+    0% { transform: scale(0.75); opacity: 0.95; }
+    100% { transform: scale(1.65); opacity: 0; }
+  }
+  .cell.trail-step {
+    animation: trailFade 1.8s ease-out forwards;
+  }
+  .cell.trail-dest::after {
+    content: "";
+    position: absolute;
+    inset: 8px;
+    border-radius: 50%;
+    border: 2px solid rgba(168, 121, 22, 0.65);
+    pointer-events: none;
+    animation: trailPing 0.95s ease-out 1 forwards;
+  }
+  .trail-badge {
+    position: absolute;
+    bottom: 3px;
+    right: 4px;
+    font-size: 0.56rem;
+    font-weight: 800;
+    color: var(--gold);
+    background: rgba(255, 255, 255, 0.85);
+    padding: 0 3px;
+    border-radius: 3px;
+    z-index: 3;
+    pointer-events: none;
+  }
+
   @keyframes piecePopIn {
     0% { transform: scale(0.45) translateY(6px); opacity: 0.2; }
     65% { transform: scale(1.12) translateY(-2px); opacity: 1; }
@@ -450,6 +489,7 @@
 <div class="top-header">
   <button id="drawerToggle" type="button" aria-label="Buka panduan dan legenda">☰ Panduan &amp; Legenda</button>
   <h1>EPTA — KODE RAJA</h1>
+  <button id="btnToggleSound" type="button" class="secondary" style="margin-left:auto;padding:7px 11px;font-size:0.84rem;">🔊 Suara Aktif</button>
 </div>
 
 <div id="drawerBackdrop" class="drawer-backdrop"></div>
@@ -585,6 +625,16 @@
     openBtn.addEventListener('click', openDrawer);
     closeBtn.addEventListener('click', closeDrawer);
     backdrop.addEventListener('click', closeDrawer);
+
+    const soundBtn = document.getElementById('btnToggleSound');
+    if (soundBtn){
+      soundBtn.addEventListener('click', () => {
+        if (typeof G === 'undefined') return;
+        G.soundMuted = !G.soundMuted;
+        soundBtn.textContent = G.soundMuted ? '🔇 Suara Mati' : '🔊 Suara Aktif';
+        if (!G.soundMuted && typeof playSfx === 'function') playSfx('select');
+      });
+    }
   })();
 </script>
 <script src="game-core.js"></script>
