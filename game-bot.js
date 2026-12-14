@@ -56,7 +56,7 @@ const Bot = {
   },
 
   pickPlacementCell(type){
-    const isEmpty = (cell)=>!G.boardPieces[cell] && !G.walls[cell] && cell!==G.markasCell[this.side];
+    const isEmpty = (cell)=>!G.boardPieces[cell] && !G.walls[cell] && cell!==G.markasCell.p1 && cell!==G.markasCell.p2;
     const isSafe = (cell)=>{
       if (type!=='PG') return true;
       const testBoard = {...G.boardPieces, [cell]: {type, side:this.side}};
@@ -72,8 +72,12 @@ const Bot = {
       preferred.push(cellId(midRow, kc), cellId(frontRow, kc));
     }
     const all = [];
-    const rowRange = this.side==='p1' ? [0, frontRow] : [frontRow, backRow];
-    for (let r=Math.min(...rowRange); r<=Math.max(...rowRange); r++) for (let c=1;c<=COLS;c++) all.push(cellId(r,c));
+    if (type === 'BN'){
+      for (let r=0; r<ROWS.length; r++) for (let c=1; c<=COLS; c++) all.push(cellId(r,c));
+    } else {
+      const rowRange = this.side==='p1' ? [0, frontRow] : [frontRow, backRow];
+      for (let r=Math.min(...rowRange); r<=Math.max(...rowRange); r++) for (let c=1;c<=COLS;c++) all.push(cellId(r,c));
+    }
     for (const cell of shuffle([...preferred, ...all])){
       if (isEmpty(cell) && isSafe(cell)) return cell;
     }
@@ -89,7 +93,7 @@ const Bot = {
     for (let r=0;r<ROWS.length;r++){
       for (let c=1;c<=COLS;c++){
         const dest = cellId(r,c);
-        if (dest !== src && !G.boardPieces[dest] && !G.walls[dest] && dest !== G.markasCell[this.side]){
+        if (dest !== src && !G.boardPieces[dest] && !G.walls[dest] && dest !== G.markasCell.p1 && dest !== G.markasCell.p2){
           candidates.push(dest);
         }
       }
