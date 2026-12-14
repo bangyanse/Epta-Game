@@ -60,7 +60,23 @@ function generateCombo18Values(seedStr, cycleIdx=0){
   return arr;
 }
 
-function isPathBlockedByAnyPiece(board, src, dest, walls=null){
+function checkAuraBlockade(board, targetCell, side){
+  const tr = rOf(targetCell), tc = cOf(targetCell);
+  for (const key in board){
+    const p = board[key];
+    if (p.side !== side) continue;
+    const pr = rOf(key), pc = cOf(key);
+    if (p.type==='PG'){
+      const sameRowAdj = pr===tr && Math.abs(pc-tc)===1;
+      const sameColAdj = pc===tc && Math.abs(pr-tr)===1;
+      if (sameRowAdj || sameColAdj) return true;
+    }
+  }
+  return false;
+}
+
+function isPathBlockedByAnyPiece(board, src, dest, walls=null, movingSide=null){
+  const enemySide = movingSide ? (movingSide==='p1' ? 'p2' : 'p1') : null;
   let rStart=rOf(src), cStart=cOf(src), rEnd=rOf(dest), cEnd=cOf(dest);
   let stepR = rEnd>rStart?1:rEnd<rStart?-1:0;
   let stepC = cEnd>cStart?1:cEnd<cStart?-1:0;
@@ -68,6 +84,7 @@ function isPathBlockedByAnyPiece(board, src, dest, walls=null){
   while(r!==rEnd || c!==cEnd){
     const id = cellId(r,c);
     if (board[id] || (walls && walls[id])) return true;
+    if (enemySide && checkAuraBlockade(board, id, enemySide)) return true;
     r+=stepR; c+=stepC;
   }
   return false;
@@ -117,27 +134,12 @@ function moveCostForPiece(pieceType, src, dest){
   return -1;
 }
 
-function checkAuraBlockade(board, targetCell, side){
-  const tr = rOf(targetCell), tc = cOf(targetCell);
-  for (const key in board){
-    const p = board[key];
-    if (p.side !== side) continue;
-    const pr = rOf(key), pc = cOf(key);
-    if (p.type==='PG'){
-      const sameRowAdj = pr===tr && Math.abs(pc-tc)===1;
-      const sameColAdj = pc===tc && Math.abs(pr-tr)===1;
-      if (sameRowAdj || sameColAdj) return true;
-    }
-  }
-  return false;
-}
-
 function lineOfSightClear(board, fromCell, toCell, walls=null){
   const dr = Math.abs(rOf(toCell) - rOf(fromCell));
   const dc = Math.abs(cOf(toCell) - cOf(fromCell));
   const isOrtho = (dr===0 && dc===3) || (dc===0 && dr===3);
   if (!isOrtho) return false;
-  if (isPathBlockedByAnyPiece(board, fromCell, toCell, walls)) return false;
+  if (isPathBlockedByAnyPiece(board, fromCell, toCell, walls, null)) return false;
   return true;
 }
 
@@ -222,24 +224,6 @@ function forcedShiftTargetsForPiece(board, pieceCell, markasCell=null, walls=nul
   return out;
 }
 
-function availableArcherReviveCellsNearPanglima(board, side, markasCell=null, walls=null){
-  const plEntry = Object.entries(board).find(([c,p])=> p && p.side===side && p.type==='PL');
-  if (!plEntry) return [];
-  const pr = rOf(plEntry[0]), pc = cOf(plEntry[0]);
-  const ownMarkas = markasCell && markasCell[side];
-  const out = [];
-  ALL_DIRS8.forEach(([dr,dc])=>{
-    const nr = pr + dr, nc = pc + dc;
-    if (!inBoard(nr, nc)) return;
-    const dest = cellId(nr, nc);
-    if (board[dest]) return;
-    if (walls && walls[dest]) return;
-    if (ownMarkas && dest === ownMarkas) return;
-    out.push(dest);
-  });
-  return out;
-}
-
 function findWallCellForSide(walls, side){
   if (!walls) return null;
   for (const cell in walls){
@@ -255,12 +239,17 @@ function validateMove(board, side, srcCell, destCell, markasCell=null, poolValue
   const cost = moveCostForPiece(piece.type, srcCell, destCell);
   if (cost<=0) return {ok:false, reason:'Gerakan tidak valid untuk bidak ini.'};
 
+  const enemySide = side==='p1' ? 'p2' : 'p1';
+  if (checkAuraBlockade(board, destCell, enemySide)){
+    return {ok:false, reason:'Petak tujuan berada di zona jagaan Penjaga lawan (atas/bawah/kiri/kanan).'};
+  }
+
   if (walls && walls[destCell]){
     return {ok:false, reason:'Petak tujuan terhalang benteng.'};
   }
 
-  if (isPathBlockedByAnyPiece(board, srcCell, destCell, walls)){
-    return {ok:false, reason:'Lintasan terhalang bidak lain atau benteng.'};
+  if (isPathBlockedByAnyPiece(board, srcCell, destCell, walls, side)){
+    return {ok:false, reason:'Lintasan terhalang bidak lain, benteng, atau zona Penjaga lawan.'};
   }
 
   const ownMarkas = markasCell && markasCell[side];
