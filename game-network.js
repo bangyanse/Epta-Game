@@ -908,6 +908,7 @@ function respawnFallenArchersForNewRound(){
 }
 
 function startRoundWallPhase(){
+  if (G.gameEnded) return;
   if (G.round >= 3){
     endGame('draw', 'Kuota Ronde 3 habis tanpa pemenang.');
     return;
@@ -923,13 +924,16 @@ function startRoundWallPhase(){
   G.forcedShiftQueue = [];
   renderAll();
   if (G.mode === 'bot' && G.roundWallMoverSide === Bot.side){
-    setTimeout(()=>safeBotCall(()=>Bot.takeRoundWallMove()), 450);
+    setTimeout(()=>safeBotCall(()=>Bot.takeRoundWallMove()), 500);
   }
 }
 
 function onCellClickRoundWallMove(cell){
-  if (G.phase !== 'roundWallMove') return;
-  if (G.roundWallMoverSide !== G.mySide) return;
+  if (G.phase !== 'roundWallMove' || G.gameEnded) return;
+  if (G.roundWallMoverSide !== G.mySide){
+    warnInline(`Tunggu ${sideLabel(G.roundWallMoverSide)} memindahkan Benteng dulu.`);
+    return;
+  }
   const srcWallCell = findWallCellForSide(G.walls, G.mySide);
   if (!srcWallCell){
     advanceRoundWallMover();
@@ -956,15 +960,16 @@ function onCellClickRoundWallMove(cell){
   playSfx('wall');
   send({ type:'roundWallMove', side:G.mySide, src:srcWallCell, dest:cell });
   logShortMove('BN', 1, cell);
-  renderBoard();
   advanceRoundWallMover();
 }
+
 function advanceRoundWallMover(){
+  if (G.gameEnded) return;
   if (G.roundWallMoverSide === 'p1'){
     G.roundWallMoverSide = 'p2';
     renderAll();
     if (G.mode === 'bot' && G.roundWallMoverSide === Bot.side){
-      setTimeout(()=>safeBotCall(()=>Bot.takeRoundWallMove()), 450);
+      setTimeout(()=>safeBotCall(()=>Bot.takeRoundWallMove()), 500);
     }
     return;
   }
