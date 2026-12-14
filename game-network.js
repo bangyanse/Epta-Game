@@ -482,7 +482,7 @@ function onCellClickPlacement(cell){
 
   const r = rOf(cell);
   const zone = zoneOfRow(r);
-  if (zone !== G.mySide){
+  if (kind !== 'BN' && zone !== G.mySide){
     flashInvalid(cell);
     warnInline('Hanya boleh menempatkan di zona pertahanan sendiri.');
     playSfx('invalid');
@@ -494,9 +494,9 @@ function onCellClickPlacement(cell){
     playSfx('invalid');
     return;
   }
-  if (cell === G.markasCell[G.mySide]){
+  if (cell === G.markasCell.p1 || cell === G.markasCell.p2){
     flashInvalid(cell);
-    warnInline('Petak itu adalah Markas Anda.');
+    warnInline('Petak itu adalah Markas.');
     playSfx('invalid');
     return;
   }
@@ -941,7 +941,7 @@ function onCellClickRoundWallMove(cell){
     playSfx('invalid');
     return;
   }
-  if (G.boardPieces[cell] || G.walls[cell] || cell === G.markasCell[G.mySide]){
+  if (G.boardPieces[cell] || G.walls[cell] || cell === G.markasCell.p1 || cell === G.markasCell.p2){
     flashInvalid(cell);
     warnInline('Petak tujuan harus kosong dan bukan Markas.');
     playSfx('invalid');
@@ -959,7 +959,6 @@ function onCellClickRoundWallMove(cell){
   renderBoard();
   advanceRoundWallMover();
 }
-
 function advanceRoundWallMover(){
   if (G.roundWallMoverSide === 'p1'){
     G.roundWallMoverSide = 'p2';
@@ -1116,11 +1115,12 @@ function endGame(winnerSide, reasonText){
 
 function computeLegalTargets(){
   if (G.phase === 'roundWallMove' && G.roundWallMoverSide === G.mySide){
+    const srcWallCell = findWallCellForSide(G.walls, G.mySide);
     const out = [];
     for (let r=0;r<ROWS.length;r++){
       for (let c=1;c<=COLS;c++){
         const id = cellId(r,c);
-        if (!G.boardPieces[id] && !G.walls[id] && id !== G.markasCell[G.mySide]){
+        if (id !== srcWallCell && !G.boardPieces[id] && !G.walls[id] && id !== G.markasCell.p1 && id !== G.markasCell.p2){
           out.push(id);
         }
       }
