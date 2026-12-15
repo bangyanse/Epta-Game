@@ -12,6 +12,7 @@ const TURNS_PER_ROUND = 7;
 const PIECE_TYPES = ['PL','PM','PG','PJ','BN'];
 const ALL_DIRS8 = [[0,1],[0,-1],[1,0],[-1,0],[1,1],[1,-1],[-1,1],[-1,-1]];
 const ORTHO_DIRS4 = [[0,1],[0,-1],[1,0],[-1,0]];
+const DIAG_DIRS4 = [[1,1],[1,-1],[-1,1],[-1,-1]];
 
 function cellId(r,c){ return `${ROWS[r]}${c}`; }
 function rOf(cell){ return ROWS.indexOf(cell[0]); }
@@ -53,10 +54,7 @@ function generateCombo18Values(seedStr, cycleIdx=0){
       rem -= 1;
     }
   }
-  for (let i = arr.length - 1; i > 0; i--){
-    const j = Math.floor(rng() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
+  arr.sort((a, b) => b - a);
   return arr;
 }
 
@@ -111,26 +109,29 @@ function moveCost(src,dest){
 }
 
 function moveCostForPiece(pieceType, src, dest){
-  const dr = rOf(dest)-rOf(src), dc = cOf(dest)-cOf(src);
-  if (dr===0 && dc===0) return -1;
+  const dr = rOf(dest) - rOf(src);
+  const dc = cOf(dest) - cOf(src);
+  const adr = Math.abs(dr);
+  const adc = Math.abs(dc);
+  if (adr === 0 && adc === 0) return -1;
 
-  if (pieceType==='PG'){
-    if (Math.abs(dr)===1 && Math.abs(dc)===1) return 1;
+  if (pieceType === 'PG'){
+    if (adr === adc && adr >= 1) return adr;
     return -1;
   }
 
-  if (pieceType==='PM'){
-    if (Math.abs(dr)<=1 && Math.abs(dc)<=1 && (dr!==0 || dc!==0)) return 1;
+  if (pieceType === 'PM'){
+    const isOrtho = (adr === 0 || adc === 0);
+    const isDiag = (adr === adc);
+    if (isOrtho || isDiag) return Math.max(adr, adc);
     return -1;
   }
 
-  if (pieceType==='PJ'){
-    if ((dr===0 || dc===0) && (Math.abs(dr)+Math.abs(dc)===1)) return 1;
+  if (pieceType === 'PJ' || pieceType === 'PL'){
+    if (adr === 0 || adc === 0) return adr + adc;
     return -1;
   }
 
-  const straight = moveCost(src,dest);
-  if (straight>=1) return straight;
   return -1;
 }
 
@@ -268,66 +269,25 @@ function validateMove(board, side, srcCell, destCell, markasCell=null, poolValue
 
 function movesForPiece(board, side, srcCell, maxSteps, markasCell=null, poolValue=null, walls=null){
   const piece = board[srcCell];
-  if (!piece) return [];
+  if (!piece || maxSteps < 1) return [];
+
+  const dirs = piece.type === 'PM'
+    ? ALL_DIRS8
+    : (piece.type === 'PG' ? DIAG_DIRS4 : ORTHO_DIRS4);
 
   const out = [];
-  const r0 = rOf(srcCell), c0 = cOf(srcCell);
-  const N = ROWS.length;
+  const r0 = rOf(srcCell);
+  const c0 = cOf(srcCell);
 
-  if (piece.type === 'PM'){
-    if (maxSteps >= 1){
-      ALL_DIRS8.forEach(([dr,dc])=>{
-        const nr = r0+dr, nc = c0+dc;
-        if (!inBoard(nr,nc)) return;
-        const dest = cellId(nr,nc);
-        const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue, walls);
-        if (chk.ok) out.push({dest, cost:1});
-      });
-    }
-    return out;
-  }
-
-  if (piece.type === 'PJ'){
-    if (maxSteps >= 1){
-      ORTHO_DIRS4.forEach(([dr,dc])=>{
-        const nr = r0+dr, nc = c0+dc;
-        if (!inBoard(nr,nc)) return;
-        const dest = cellId(nr,nc);
-        const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue, walls);
-        if (chk.ok) out.push({dest, cost:1});
-      });
-    }
-    return out;
-  }
-
-  if (piece.type === 'PG'){
-    if (maxSteps >= 1){
-      const diagSpots = [[r0-1,c0-1],[r0-1,c0+1],[r0+1,c0-1],[r0+1,c0+1]].filter(([r,c])=>inBoard(r,c));
-      diagSpots.forEach(([r,c])=>{
-        const dest = cellId(r,c);
-        const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue, walls);
-        if (chk.ok) out.push({dest, cost:1});
-      });
-    }
-    return out;
-  }
-
-  for (let c=1;c<=COLS;c++){
-    if (c===c0) continue;
-    const dest = cellId(r0,c);
-    const cost = moveCostForPiece(piece.type, srcCell, dest);
-    if (cost>=1 && cost<=maxSteps){
+  for (const [dr, dc] of dirs){
+    for (let step = 1; step <= maxSteps; step++){
+      const nr = r0 + dr * step;
+      const nc = c0 + dc * step;
+      if (!inBoard(nr, nc)) break;
+      const dest = cellId(nr, nc);
       const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue, walls);
-      if (chk.ok) out.push({dest, cost});
-    }
-  }
-  for (let r=0;r<N;r++){
-    if (r===r0) continue;
-    const dest = cellId(r,c0);
-    const cost = moveCostForPiece(piece.type, srcCell, dest);
-    if (cost>=1 && cost<=maxSteps){
-      const chk = validateMove(board, side, srcCell, dest, markasCell, poolValue, walls);
-      if (chk.ok) out.push({dest, cost});
+      if (!chk.ok) break;
+      out.push({ dest, cost: chk.cost });
     }
   }
   return out;
